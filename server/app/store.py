@@ -1,0 +1,168 @@
+"""SQLite metadata plus image files on disk."""
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+
+from .grouping import normalise
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS photos (
+    id INTEGER PRIMARY KEY,
+    filename TEXT NOT NULL,
+    original_name TEXT,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS persons (
+    id INTEGER PRIMARY KEY,
+    name TEXT,
+    embedding_sum BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS faces (
+    id INTEGER PRIMARY KEY,
+    photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES persons(id),
+    x1 REAL NOT NULL, y1 REAL NOT NULL, x2 REAL NOT NULL, y2 REAL NOT NULL,
+    score REAL NOT NULL,
+    embedding BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
+CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _blob(v: np.ndarray) -> bytes:
+    return np.asarray(v, dtype=np.float32).tobytes()
+
+
+def _vec(b: bytes) -> np.ndarray:
+    return np.frombuffer(b, dtype=np.float32)
+
+
+class Store:
+    def __init__(self, data_dir: Path):
+        self.data_dir = Path(data_dir)
+        self.photo_dir = self.data_dir / "photos"
+        self.thumb_dir = self.data_dir / "thumbs"
+        self.photo_dir.mkdir(parents=True, exist_ok=True)
+        self.thumb_dir.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.data_dir / "facegallery.db", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.executescript(SCHEMA)
+        # One writer at a time keeps face grouping consistent between uploads.
+        self.lock = threading.RLock()
+
+    # ---- persons -------------------------------------------------------
+    def centroids(self) -> tuple[list[int], np.ndarray]:
+        rows = self.db.execute("SELECT id, embedding_sum FROM persons").fetchall()
+        if not rows:
+            return [], np.zeros((0, 0), dtype=np.float32)
+        return [r["id"] for r in rows], normalise(np.stack([_vec(r["embedding_sum"]) for r in rows]))
+
+    def create_person(self, embedding: np.ndarray) -> int:
+        cur = self.db.execute(
+            "INSERT INTO persons (embedding_sum, created_at) VALUES (?, ?)", (_blob(embedding), _now())
+        )
+        return cur.lastrowid
+
+    def add_to_person(self, person_id: int, embedding: np.ndarray) -> None:
+        row = self.db.execute("SELECT embedding_sum FROM persons WHERE id = ?", (person_id,)).fetchone()
+        self.db.execute(
+            "UPDATE persons SET embedding_sum = ? WHERE id = ?",
+            (_blob(_vec(row["embedding_sum"]) + embedding), person_id),
+        )
+
+    def list_persons(self) -> list[sqlite3.Row]:
+        return self.db.execute(
+            """
+            SELECT p.id, p.name, p.created_at,
+                   COUNT(f.id) AS face_count,
+                   COUNT(DISTINCT f.photo_id) AS photo_count,
+                   (SELECT f2.id FROM faces f2 WHERE f2.person_id = p.id
+                    ORDER BY f2.score DESC LIMIT 1) AS cover_face_id
+            FROM persons p JOIN faces f ON f.person_id = p.id
+            GROUP BY p.id
+            ORDER BY photo_count DESC, p.id
+            """
+        ).fetchall()
+
+    def get_person(self, person_id: int) -> sqlite3.Row | None:
+        return next((p for p in self.list_persons() if p["id"] == person_id), None)
+
+    def rename_person(self, person_id: int, name: str | None) -> None:
+        self.db.execute("UPDATE persons SET name = ? WHERE id = ?", (name, person_id))
+        self.db.commit()
+
+    # ---- photos --------------------------------------------------------
+    def add_photo(self, filename: str, original_name: str | None, width: int, height: int) -> int:
+        cur = self.db.execute(
+            "INSERT INTO photos (filename, original_name, width, height, created_at) VALUES (?, ?, ?, ?, ?)",
+            (filename, original_name, width, height, _now()),
+        )
+        return cur.lastrowid
+
+    def add_face(self, photo_id: int, person_id: int, bbox, score: float, embedding: np.ndarray) -> int:
+        cur = self.db.execute(
+            "INSERT INTO faces (photo_id, person_id, x1, y1, x2, y2, score, embedding) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (photo_id, person_id, *bbox, score, _blob(embedding)),
+        )
+        return cur.lastrowid
+
+    def get_photo(self, photo_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
+
+    def list_photos(self, limit: int, offset: int, person_id: int | None = None) -> list[sqlite3.Row]:
+        if person_id is None:
+            return self.db.execute(
+                "SELECT * FROM photos ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)
+            ).fetchall()
+        return self.db.execute(
+            """SELECT DISTINCT p.* FROM photos p JOIN faces f ON f.photo_id = p.id
+               WHERE f.person_id = ? ORDER BY p.id DESC LIMIT ? OFFSET ?""",
+            (person_id, limit, offset),
+        ).fetchall()
+
+    def faces_for_photo(self, photo_id: int) -> list[sqlite3.Row]:
+        return self.db.execute(
+            "SELECT id, person_id, x1, y1, x2, y2, score FROM faces WHERE photo_id = ? ORDER BY x1", (photo_id,)
+        ).fetchall()
+
+    def get_face(self, face_id: int) -> sqlite3.Row | None:
+        return self.db.execute(
+            "SELECT f.*, p.filename FROM faces f JOIN photos p ON p.id = f.photo_id WHERE f.id = ?", (face_id,)
+        ).fetchone()
+
+    def delete_photo(self, photo_id: int) -> str | None:
+        """Delete a photo and its faces, and take those faces out of their people.
+
+        Returns the image filename so the caller can remove the files.
+        """
+        photo = self.get_photo(photo_id)
+        if photo is None:
+            return None
+        faces = self.db.execute(
+            "SELECT id, person_id, embedding FROM faces WHERE photo_id = ?", (photo_id,)
+        ).fetchall()
+        for f in faces:
+            row = self.db.execute("SELECT embedding_sum FROM persons WHERE id = ?", (f["person_id"],)).fetchone()
+            self.db.execute(
+                "UPDATE persons SET embedding_sum = ? WHERE id = ?",
+                (_blob(_vec(row["embedding_sum"]) - _vec(f["embedding"])), f["person_id"]),
+            )
+            (self.thumb_dir / f"{f['id']}.jpg").unlink(missing_ok=True)
+        self.db.execute("DELETE FROM faces WHERE photo_id = ?", (photo_id,))
+        self.db.execute("DELETE FROM photos WHERE id = ?", (photo_id,))
+        # People left without any face are removed.
+        self.db.execute("DELETE FROM persons WHERE id NOT IN (SELECT DISTINCT person_id FROM faces)")
+        self.db.commit()
+        return photo["filename"]
