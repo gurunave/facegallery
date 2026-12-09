@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../booth/booth_page.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/face_photo.dart';
@@ -151,6 +152,18 @@ class _CapturePageState extends State<CapturePage> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: _BoothEntry(
+                    onOpen: busy
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => BoothPage(api: widget.api),
+                            ),
+                          ),
                   ),
                 ),
                 if (_error != null)
@@ -514,6 +527,54 @@ class _FoundFace extends StatelessWidget {
                   style: t.bodySmall,
                   maxLines: 1,
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the photo booth: tripod, Bluetooth remote, automatic uploads.
+class _BoothEntry extends StatelessWidget {
+  const _BoothEntry({required this.onOpen});
+
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    return Material(
+      color: p.paper,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: p.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Row(
+            children: [
+              Icon(Icons.settings_remote_outlined, color: p.eucalyptus),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Photo booth', style: t.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Put the phone on a tripod and take photos with a '
+                      'Bluetooth remote. Each photo uploads by itself.',
+                      style: t.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: p.lichen),
             ],
           ),
         ),

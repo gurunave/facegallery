@@ -83,3 +83,57 @@ def test_unknown_ids_are_404(client):
     assert client.get("/photos/99").status_code == 404
     assert client.get("/persons/99").status_code == 404
     assert client.get("/faces/99/thumb").status_code == 404
+
+
+def test_filter_photos_by_people(client, engine):
+    alice, bob, cara = identity(1), identity(2), identity(3)
+    engine.register(RED, [variant(alice, 1)])
+    engine.register(GREEN, [variant(alice, 2), variant(bob, 3)])
+    engine.register(BLUE, [variant(bob, 4), variant(cara, 5)])
+    p_red = upload(client, RED).json()
+    p_green = upload(client, GREEN).json()
+    p_blue = upload(client, BLUE).json()
+    a = p_red["faces"][0]["person_id"]
+    b = next(f["person_id"] for f in p_green["faces"] if f["person_id"] != a)
+
+    def ids(query):
+        r = client.get(f"/photos{query}")
+        return [p["id"] for p in r.json()], int(r.headers["x-total-count"])
+
+    assert ids("") == ([p_blue["id"], p_green["id"], p_red["id"]], 3)
+    assert ids(f"?person={a}") == ([p_green["id"], p_red["id"]], 2)
+    assert ids(f"?person={b}") == ([p_blue["id"], p_green["id"]], 2)
+    # Several people: only photos with all of them.
+    assert ids(f"?person={a}&person={b}") == ([p_green["id"]], 1)
+    assert ids(f"?person={a}&person=999") == ([], 0)
+
+
+def test_photo_download_is_an_attachment(client, engine):
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED).json()
+    assert "content-disposition" not in client.get(photo["url"]).headers
+    r = client.get(photo["url"] + "?download=true")
+    assert r.headers["content-disposition"] == f'attachment; filename="face-gallery-{photo["id"]}.jpg"'
+
+
+def test_gallery_page_and_assets_are_served(client):
+    page = client.get("/")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert "/static/gallery.js" in page.text
+    for asset in ("/static/gallery.js", "/static/gallery.css", "/static/fonts/Figtree.woff2"):
+        assert client.get(asset).status_code == 200, asset
+
+
+def test_photo_preview_is_small_and_removed_with_photo(client, engine):
+    from io import BytesIO
+
+    from PIL import Image
+
+    photo = upload(client, RED).json()
+    r = client.get(f"/photos/{photo['id']}/preview")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/jpeg"
+    assert max(Image.open(BytesIO(r.content)).size) <= 720
+    assert client.delete(f"/photos/{photo['id']}").status_code == 204
+    assert client.get(f"/photos/{photo['id']}/preview").status_code == 404

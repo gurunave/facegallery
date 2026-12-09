@@ -1,0 +1,459 @@
+// Face Gallery for guests: faces are filters, photos arrive on their own.
+// Plain script, no build step. Names always go in through textContent.
+"use strict";
+
+const PAGE = 60;
+const POLL_MS = 8000;
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  lede: $("lede"),
+  faces: $("faces"),
+  filterbar: $("filterbar"),
+  filterText: $("filter-text"),
+  clear: $("clear"),
+  grid: $("grid"),
+  sentinel: $("sentinel"),
+  message: $("message"),
+  messageTitle: $("message-title"),
+  messageText: $("message-text"),
+  messageAction: $("message-action"),
+  viewer: $("viewer"),
+  viewerClose: $("viewer-close"),
+  viewerSave: $("viewer-save"),
+  viewerPrev: $("viewer-prev"),
+  viewerNext: $("viewer-next"),
+  viewerImg: $("viewer-img"),
+  viewerPeopleWrap: $("viewer-people-wrap"),
+  viewerPeople: $("viewer-people"),
+};
+
+const state = {
+  persons: new Map(), // id -> person, in server order
+  personsLoaded: false,
+  selected: readSelection(),
+  photos: [],
+  ids: new Set(),
+  total: 0,
+  loading: false,
+  failed: false,
+  generation: 0, // bumps when the filter changes, so stale responses are dropped
+  viewing: -1,
+};
+
+// ---- data -----------------------------------------------------------------
+
+function readSelection() {
+  const params = new URLSearchParams(location.search);
+  return params.getAll("person").map(Number).filter((n) => Number.isInteger(n) && n > 0);
+}
+
+function writeSelection() {
+  const params = new URLSearchParams();
+  for (const id of state.selected) params.append("person", id);
+  const query = params.toString();
+  history.replaceState(null, "", query ? `?${query}` : location.pathname);
+}
+
+function photosUrl(offset, limit = PAGE) {
+  const params = new URLSearchParams({ limit, offset });
+  for (const id of state.selected) params.append("person", id);
+  return `/photos?${params}`;
+}
+
+async function getJson(url) {
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return { body: await res.json(), total: Number(res.headers.get("X-Total-Count") || 0) };
+}
+
+async function loadPersons() {
+  const { body } = await getJson("/persons");
+  const fresh = new Map(body.map((p) => [p.id, p]));
+  const changed =
+    !state.personsLoaded ||
+    fresh.size !== state.persons.size ||
+    body.some((p) => {
+      const old = state.persons.get(p.id);
+      return !old || old.name !== p.name || old.photo_count !== p.photo_count || old.cover_url !== p.cover_url;
+    });
+  state.persons = fresh;
+  state.personsLoaded = true;
+  // A person can vanish when their only photo is deleted.
+  const kept = state.selected.filter((id) => fresh.has(id));
+  if (kept.length !== state.selected.length && body.length) {
+    state.selected = kept;
+    writeSelection();
+    resetPhotos();
+  }
+  if (changed) renderFaces();
+  renderFilter();
+}
+
+async function loadMore() {
+  if (state.loading || state.failed) return;
+  if (state.photos.length && state.photos.length >= state.total) return;
+  state.loading = true;
+  const generation = state.generation;
+  try {
+    const { body, total } = await getJson(photosUrl(state.photos.length));
+    if (generation !== state.generation) return;
+    state.total = total;
+    appendPhotos(body);
+  } catch (err) {
+    if (generation !== state.generation) return;
+    console.error(err);
+    state.failed = true;
+  } finally {
+    if (generation === state.generation) {
+      state.loading = false;
+      renderMessage();
+      // Keep filling while the sentinel is still on screen.
+      if (!state.failed && state.photos.length < state.total && sentinelVisible()) loadMore();
+    }
+  }
+}
+
+async function poll() {
+  if (document.hidden) return;
+  const generation = state.generation;
+  try {
+    await loadPersons();
+    if (generation !== state.generation || state.loading) return;
+    const { body, total } = await getJson(photosUrl(0));
+    if (generation !== state.generation) return;
+    const fresh = body.filter((p) => !state.ids.has(p.id));
+    // Photos are newest first, so anything we haven't seen goes on top.
+    if (fresh.length) prependPhotos(fresh);
+    state.total = total;
+    if (state.failed) {
+      state.failed = false;
+      loadMore();
+    }
+    renderMessage();
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function resetPhotos() {
+  state.generation++;
+  state.photos = [];
+  state.ids.clear();
+  state.total = 0;
+  state.loading = false;
+  state.failed = false;
+  els.grid.replaceChildren();
+  loadMore();
+}
+
+// ---- photos ---------------------------------------------------------------
+
+function appendPhotos(list) {
+  const frag = document.createDocumentFragment();
+  for (const photo of list) {
+    if (state.ids.has(photo.id)) continue;
+    state.ids.add(photo.id);
+    state.photos.push(photo);
+    frag.append(tile(photo, false));
+  }
+  els.grid.append(frag);
+}
+
+function prependPhotos(list) {
+  const frag = document.createDocumentFragment();
+  for (const photo of list) {
+    state.ids.add(photo.id);
+    frag.append(tile(photo, true));
+  }
+  state.photos.unshift(...list);
+  if (state.viewing >= 0) state.viewing += list.length;
+  els.grid.prepend(frag);
+}
+
+function tile(photo, arrived) {
+  const li = document.createElement("li");
+  li.dataset.id = photo.id;
+  if (arrived) li.className = "arrived";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "tile";
+  const img = document.createElement("img");
+  img.alt = describe(photo);
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.addEventListener("load", () => img.classList.add("loaded"), { once: true });
+  img.src = `/photos/${photo.id}/preview`;
+  button.append(img);
+  button.addEventListener("click", () => openViewer(state.photos.findIndex((p) => p.id === photo.id)));
+  li.append(button);
+  return li;
+}
+
+function peopleIn(photo) {
+  const seen = new Set();
+  const out = [];
+  for (const face of photo.faces) {
+    if (seen.has(face.person_id)) continue;
+    seen.add(face.person_id);
+    out.push({ id: face.person_id, thumb: face.thumb_url });
+  }
+  return out;
+}
+
+function namesOf(ids) {
+  return ids.map((id) => state.persons.get(id)?.name).filter(Boolean);
+}
+
+function describe(photo) {
+  const people = peopleIn(photo);
+  const when = timeLabel(photo.created_at);
+  if (!people.length) return `Photo taken ${when}`;
+  const names = namesOf(people.map((p) => p.id));
+  const others = people.length - names.length;
+  let who;
+  if (!names.length) who = people.length === 1 ? "one person" : `${people.length} people`;
+  else who = joinNames(names, others);
+  return `Photo of ${who}, taken ${when}`;
+}
+
+function joinNames(names, others) {
+  const parts = [...names];
+  if (others > 0) parts.push(others === 1 ? "1 more" : `${others} more`);
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+function timeLabel(iso) {
+  // The server stores UTC without a zone marker.
+  const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  const today = new Date();
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (date.toDateString() === today.toDateString()) return `at ${time}`;
+  return `on ${date.toLocaleDateString([], { day: "numeric", month: "short" })} at ${time}`;
+}
+
+// ---- faces and filter -----------------------------------------------------
+
+function faceButton(id, thumb, { pressed, showCount }) {
+  const person = state.persons.get(id);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "face";
+  button.dataset.id = id;
+  if (pressed !== undefined) button.setAttribute("aria-pressed", String(pressed));
+
+  const pic = document.createElement("span");
+  pic.className = "face-img";
+  const img = document.createElement("img");
+  img.alt = "";
+  img.loading = "lazy";
+  img.src = person?.cover_url || thumb;
+  pic.append(img);
+
+  const label = document.createElement("span");
+  label.className = "face-name";
+  const count = person ? `${person.photo_count} ${person.photo_count === 1 ? "photo" : "photos"}` : "";
+  if (person?.name) {
+    label.textContent = person.name;
+  } else {
+    label.classList.add("unnamed");
+    label.textContent = showCount ? count : "";
+  }
+  button.append(pic, label);
+  if (person?.name && showCount) {
+    const small = document.createElement("span");
+    small.className = "face-count";
+    small.textContent = count;
+    button.append(small);
+  }
+  button.setAttribute(
+    "aria-label",
+    person?.name ? `${person.name}, ${count}` : `Person ${id}${count ? `, ${count}` : ""}`,
+  );
+  return button;
+}
+
+function renderFaces() {
+  const buttons = [];
+  for (const person of state.persons.values()) {
+    const b = faceButton(person.id, person.cover_url, {
+      pressed: state.selected.includes(person.id),
+      showCount: true,
+    });
+    b.addEventListener("click", () => toggle(person.id));
+    buttons.push(b);
+  }
+  // Keep keyboard focus on the same face across re-renders.
+  const focusedId = document.activeElement?.closest?.("#faces .face")?.dataset.id;
+  els.faces.replaceChildren(...buttons);
+  if (focusedId) els.faces.querySelector(`.face[data-id="${focusedId}"]`)?.focus();
+  els.lede.textContent = state.persons.size
+    ? "Tap a face to see their photos. Tap more faces to find photos of them together."
+    : "Photos from the booth appear here as they're taken.";
+}
+
+function toggle(id) {
+  state.selected = state.selected.includes(id)
+    ? state.selected.filter((x) => x !== id)
+    : [...state.selected, id];
+  applySelection();
+}
+
+function setSelection(ids) {
+  state.selected = ids;
+  applySelection();
+  window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+function applySelection() {
+  writeSelection();
+  for (const b of els.faces.querySelectorAll(".face")) {
+    b.setAttribute("aria-pressed", String(state.selected.includes(Number(b.dataset.id))));
+  }
+  renderFilter();
+  resetPhotos();
+}
+
+function renderFilter() {
+  const ids = state.selected;
+  els.filterbar.hidden = ids.length === 0;
+  if (!ids.length) return;
+  const names = namesOf(ids);
+  const others = ids.length - names.length;
+  let text;
+  if (!names.length) text = ids.length === 1 ? "Photos of this person" : `Photos of these ${ids.length} people together`;
+  else text = `Photos ${ids.length > 1 ? "with" : "of"} ${joinNames(names, others)}`;
+  els.filterText.textContent = text;
+}
+
+// ---- messages ------------------------------------------------------------
+
+function renderMessage() {
+  let title = "";
+  let text = "";
+  let action = null;
+  if (state.failed && !state.photos.length) {
+    title = "Can't reach the gallery";
+    text = "Check that you're on the same Wi-Fi as the booth. We'll keep trying.";
+    action = ["Try again", () => { state.failed = false; loadMore(); }];
+  } else if (!state.loading && !state.photos.length) {
+    if (state.selected.length > 1) {
+      title = "No photos of them together yet";
+      text = "Try fewer faces, or come back after a few more shots.";
+      action = ["Show everyone", () => setSelection([])];
+    } else if (state.selected.length === 1) {
+      title = "No photos here yet";
+      text = "New photos appear here as they're taken.";
+      action = ["Show everyone", () => setSelection([])];
+    } else {
+      title = "No photos yet";
+      text = "Photos from the booth appear here as they're taken.";
+    }
+  }
+  els.message.hidden = !title;
+  els.messageTitle.textContent = title;
+  els.messageText.textContent = text;
+  els.messageAction.hidden = !action;
+  if (action) {
+    els.messageAction.textContent = action[0];
+    els.messageAction.onclick = action[1];
+  }
+}
+
+// ---- viewer --------------------------------------------------------------
+
+function openViewer(index) {
+  if (index < 0) return;
+  state.viewing = index;
+  showViewing();
+  if (!els.viewer.open) els.viewer.showModal();
+}
+
+function showViewing() {
+  const photo = state.photos[state.viewing];
+  if (!photo) return;
+  els.viewerImg.src = photo.url;
+  els.viewerImg.alt = describe(photo);
+  els.viewerSave.href = `${photo.url}?download=true`;
+  els.viewerSave.setAttribute("download", `face-gallery-${photo.id}.jpg`);
+  els.viewerPrev.disabled = state.viewing === 0;
+  els.viewerNext.disabled = state.viewing >= state.total - 1 && state.viewing >= state.photos.length - 1;
+
+  const people = peopleIn(photo);
+  els.viewerPeopleWrap.hidden = people.length === 0;
+  els.viewerPeople.replaceChildren(
+    ...people.map((p) => {
+      const b = faceButton(p.id, p.thumb, { showCount: false });
+      b.setAttribute("aria-label", `${b.getAttribute("aria-label")}. Show their photos`);
+      b.addEventListener("click", () => {
+        els.viewer.close();
+        setSelection([p.id]);
+      });
+      return b;
+    }),
+  );
+
+  // Warm up the neighbours, and fetch the next page before we run out.
+  for (const i of [state.viewing - 1, state.viewing + 1]) {
+    if (state.photos[i]) new Image().src = state.photos[i].url;
+  }
+  if (state.viewing >= state.photos.length - 3) loadMore();
+}
+
+function step(delta) {
+  const next = state.viewing + delta;
+  if (next < 0 || next >= state.photos.length) return;
+  state.viewing = next;
+  showViewing();
+}
+
+els.viewerClose.addEventListener("click", () => els.viewer.close());
+els.viewerPrev.addEventListener("click", () => step(-1));
+els.viewerNext.addEventListener("click", () => step(1));
+els.viewer.addEventListener("close", () => {
+  const id = state.photos[state.viewing]?.id;
+  state.viewing = -1;
+  els.viewerImg.removeAttribute("src");
+  // Return focus to the photo we ended on.
+  els.grid.querySelector(`li[data-id="${id}"] .tile`)?.focus({ preventScroll: false });
+});
+els.viewer.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+});
+
+let swipe = null;
+const stage = els.viewerImg.parentElement;
+stage.addEventListener("pointerdown", (e) => {
+  if (e.isPrimary) swipe = { x: e.clientX, y: e.clientY };
+});
+stage.addEventListener("pointerup", (e) => {
+  if (!swipe || !e.isPrimary) return;
+  const dx = e.clientX - swipe.x;
+  const dy = e.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+});
+stage.addEventListener("pointercancel", () => { swipe = null; });
+
+// ---- wiring --------------------------------------------------------------
+
+function sentinelVisible() {
+  const rect = els.sentinel.getBoundingClientRect();
+  return rect.top < window.innerHeight + 800;
+}
+
+new IntersectionObserver(
+  (entries) => { if (entries.some((e) => e.isIntersecting)) loadMore(); },
+  { rootMargin: "800px 0px" },
+).observe(els.sentinel);
+
+els.clear.addEventListener("click", () => setSelection([]));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+setInterval(poll, POLL_MS);
+
+renderFilter();
+loadPersons().catch((err) => console.error(err));
+loadMore();
