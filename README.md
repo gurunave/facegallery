@@ -3,10 +3,14 @@
 Take a photo on your phone, upload it, and the server finds the faces in it.
 Photos of the same person are grouped together, and you can browse them by person.
 
+Made for a photo booth: a phone on a tripod takes a photo each time someone presses a
+Bluetooth shutter remote and uploads it by itself. Guests open the gallery on their own
+phones (a QR code on the booth screen links to it) and tap faces to find their photos.
+
 | Folder | What it is |
 | --- | --- |
 | `app/` | Flutter app for Android, iOS and the web. One codebase: capture and upload on the phone, browse the gallery anywhere. |
-| `server/` | Python API (FastAPI). InsightFace finds faces and computes a face embedding; faces whose embeddings are similar enough are filed under the same person. |
+| `server/` | Python API (FastAPI). InsightFace finds faces and computes a face embedding; faces whose embeddings are similar enough are filed under the same person. Also serves the guest gallery page at `/`. |
 
 ## How grouping works
 
@@ -26,7 +30,17 @@ uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000
 ```
 
 The face model (~280 MB) is downloaded to `~/.insightface` on the first upload.
-API docs: http://localhost:8000/docs
+Gallery for guests: http://localhost:8000/ (from other devices, use the computer's LAN
+address, for example `http://192.168.1.10:8000/`). API docs: http://localhost:8000/docs
+
+### Guest gallery
+
+A plain HTML page served by the server, so it loads quickly on any phone with no app
+to install. Faces along the top are filters: tap one face to see that person's photos,
+or several to see photos they're in together. The filter is kept in the address
+(`/?person=3&person=7`), so a filtered view can be shared. New photos appear on their
+own every few seconds. Tap a photo to view it full size, swipe or use the arrow keys to
+move between photos, and Save photo to download it. Its files are in `server/app/static`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -43,8 +57,10 @@ API docs: http://localhost:8000/docs
 | Method | Path | |
 | --- | --- | --- |
 | `POST` | `/photos` | Upload a photo (multipart field `file`); returns the faces and who they were filed under |
-| `GET` | `/photos` | All photos, newest first (`limit`, `offset`) |
-| `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image |
+| `GET` | `/` | The guest gallery page |
+| `GET` | `/photos` | Photos, newest first (`limit`, `offset`). Repeat `person=` to get only photos with all those people. The total is in the `X-Total-Count` header |
+| `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image (`?download=true` to save it as a file) |
+| `GET` | `/photos/{id}/preview` | A copy at most 720 px, for grids |
 | `DELETE` | `/photos/{id}` | Delete a photo; people left with no photos are removed |
 | `GET` | `/persons` | Everyone found, most photographed first |
 | `GET` | `/persons/{id}` | One person with all their photos |
@@ -77,7 +93,7 @@ Tests: `flutter analyze && flutter test`
 
 ### Phone app
 
-- **Android:** download the APK from the repository's Releases page and open it on the
+- **Android:** download the APK from the `downloads` branch and open it on the
   phone (allow installing from your browser or file app when asked). Build it yourself with
   `flutter build apk --release`. Release builds are signed with the debug key until a
   release key is set up, which is fine for installing directly but not for the Play Store.
@@ -89,6 +105,27 @@ Tests: `flutter analyze && flutter test`
 - **iOS:** needs a Mac with Xcode. Open `app/ios/Runner.xcworkspace`, choose your team
   under Signing & Capabilities, then `flutter run --release` on a connected iPhone, or
   `flutter build ipa` to distribute through TestFlight (needs an Apple Developer account).
+
+### Photo booth
+
+1. Start the server, and put the phone and the server on the same Wi-Fi.
+2. In the app, set the server address (server button on Add photo).
+3. Pair the Bluetooth shutter remote with the phone in the phone's Bluetooth settings.
+4. On Add photo, open **Photo booth**. The screen shows the live camera and stays on.
+5. Each press of the remote takes a photo. It uploads in the background while the booth
+   keeps shooting; the pill at the bottom shows what's uploading. If the server can't be
+   reached, photos wait on the phone and upload when it's back.
+6. Guests scan the QR code on screen to open the gallery. The QR button hides it.
+
+Notes:
+- Remotes act as a keyboard. Volume up (the usual one), volume down, Enter, Space, the
+  camera key and play/pause all take a photo, and the volume doesn't change while the
+  booth is open. Presses less than 0.8 s apart count as one.
+- The back camera is used by default (better photos). The switch button changes to the
+  front camera, so people can see themselves, and the choice is remembered.
+- Leaving the booth asks first, and warns if photos are still uploading.
+- Remotes work on Android. iPhones keep volume buttons to themselves, so on iOS only
+  remotes that send Enter or Space work; use the on-screen button otherwise.
 
 ### Look and feel
 

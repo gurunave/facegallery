@@ -6,8 +6,11 @@ import 'config.dart';
 import 'models.dart';
 
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(this.message, {this.statusCode});
   final String message;
+
+  /// The HTTP status the server answered with, when there was an answer.
+  final int? statusCode;
   @override
   String toString() => message;
 }
@@ -91,7 +94,7 @@ class GalleryApi {
           (jsonDecode(response.body) as Map<String, dynamic>)['detail'];
       if (detail is String) message = detail;
     } catch (_) {}
-    throw ApiException(message);
+    throw ApiException(message, statusCode: response.statusCode);
   }
 }
 
