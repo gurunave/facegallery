@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Face Gallery</title>
+  <meta name="description" content="Photos from the booth. Tap a face to see their photos.">
+  <meta name="theme-color" content="#EDF1EF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141B18" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="/static/fonts/Literata.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/Figtree.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/gallery.css">
+</head>
+<body>
+  <a class="skip" href="#grid">Skip to photos</a>
+
+  <header class="top">
+    <h1>Face Gallery</h1>
+    <p class="lede" id="lede">Tap a face to see their photos.</p>
+  </header>
+
+  <section class="faces" aria-labelledby="faces-label">
+    <h2 id="faces-label" class="visually-hidden">People</h2>
+    <div class="faces-row" id="faces"></div>
+  </section>
+
+  <div class="filterbar" id="filterbar" hidden>
+    <p id="filter-text" aria-live="polite"></p>
+    <button type="button" class="text-button" id="clear">Show everyone</button>
+  </div>
+
+  <main>
+    <ul class="grid" id="grid" aria-label="Photos"></ul>
+    <div class="sentinel" id="sentinel" aria-hidden="true"></div>
+    <div class="message" id="message" hidden>
+      <div class="message-mark" aria-hidden="true"></div>
+      <h2 id="message-title"></h2>
+      <p id="message-text"></p>
+      <button type="button" class="button" id="message-action" hidden></button>
+    </div>
+  </main>
+
+  <dialog class="viewer" id="viewer" aria-label="Photo">
+    <div class="viewer-bar">
+      <button type="button" class="icon-button" id="viewer-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <a class="button button-light" id="viewer-save" download>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
+        Save photo
+      </a>
+    </div>
+    <div class="viewer-stage">
+      <button type="button" class="icon-button nav prev" id="viewer-prev" aria-label="Previous photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <img id="viewer-img" alt="">
+      <button type="button" class="icon-button nav next" id="viewer-next" aria-label="Next photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+    <div class="viewer-people" id="viewer-people-wrap">
+      <h2>In this photo</h2>
+      <div class="viewer-people-row" id="viewer-people"></div>
+    </div>
+  </dialog>
+
+  <script src="/static/gallery.js" defer></script>
+</body>
+</html>

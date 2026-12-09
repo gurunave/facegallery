@@ -5,11 +5,13 @@ Run from the server/ folder:
 """
 import io
 import uuid
+from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 
@@ -19,6 +21,8 @@ from .grouping import match_faces
 from .store import Store
 
 THUMB_SIZE = 256
+PREVIEW_SIZE = 720
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 class FaceOut(BaseModel):
@@ -65,6 +69,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Total-Count"],
     )
     app.state.store = store
 
@@ -95,6 +100,13 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             photo_count=row["photo_count"],
             cover_url=f"/faces/{row['cover_face_id']}/thumb",
         )
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def gallery():
+        # The guest gallery: faces as filters, new photos appear on their own.
+        return FileResponse(STATIC_DIR / "gallery.html", media_type="text/html")
 
     @app.get("/health")
     def health():
@@ -140,8 +152,14 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return photo_out(store.get_photo(photo_id))
 
     @app.get("/photos", response_model=list[PhotoOut])
-    def list_photos(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
-        return [photo_out(r) for r in store.list_photos(limit, offset)]
+    def list_photos(
+        response: Response,
+        limit: int = Query(50, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+        person: list[int] = Query(default=[], description="Only photos with all of these people"),
+    ):
+        response.headers["X-Total-Count"] = str(store.count_photos(person))
+        return [photo_out(r) for r in store.list_photos(limit, offset, person_ids=person)]
 
     @app.get("/photos/{photo_id}", response_model=PhotoOut)
     def get_photo(photo_id: int):
@@ -151,11 +169,17 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return photo_out(row)
 
     @app.get("/photos/{photo_id}/image")
-    def photo_image(photo_id: int):
+    def photo_image(photo_id: int, download: bool = False):
         row = store.get_photo(photo_id)
         if row is None:
             raise HTTPException(404, "Photo not found")
-        return FileResponse(store.photo_dir / row["filename"], media_type="image/jpeg")
+        return FileResponse(
+            store.photo_dir / row["filename"],
+            media_type="image/jpeg",
+            # download=true makes browsers save the file instead of opening it
+            filename=f"face-gallery-{photo_id}.jpg" if download else None,
+            content_disposition_type="attachment",
+        )
 
     @app.delete("/photos/{photo_id}", status_code=204)
     def delete_photo(photo_id: int):
@@ -164,7 +188,24 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         if filename is None:
             raise HTTPException(404, "Photo not found")
         (store.photo_dir / filename).unlink(missing_ok=True)
+        (store.thumb_dir / f"photo-{photo_id}.jpg").unlink(missing_ok=True)
         return Response(status_code=204)
+
+    @app.get("/photos/{photo_id}/preview")
+    def photo_preview(photo_id: int):
+        """A small copy for the gallery grid, so guests' phones don't load full photos."""
+        row = store.get_photo(photo_id)
+        if row is None:
+            raise HTTPException(404, "Photo not found")
+        path = store.thumb_dir / f"photo-{photo_id}.jpg"
+        if not path.exists():
+            with Image.open(store.photo_dir / row["filename"]) as img:
+                img = img.convert("RGB")
+                img.thumbnail((PREVIEW_SIZE, PREVIEW_SIZE))
+                tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+                img.save(tmp, "JPEG", quality=82)
+                tmp.replace(path)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/faces/{face_id}/thumb")
     def face_thumb(face_id: int):
@@ -200,7 +241,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         row = store.get_person(person_id)
         if row is None:
             raise HTTPException(404, "Person not found")
-        photos = [photo_out(r) for r in store.list_photos(limit, offset, person_id=person_id)]
+        photos = [photo_out(r) for r in store.list_photos(limit, offset, person_ids=[person_id])]
         return PersonDetail(**person_out(row).model_dump(), photos=photos)
 
     @app.patch("/persons/{person_id}", response_model=PersonOut)

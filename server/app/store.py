@@ -133,16 +133,28 @@ class Store:
     def get_photo(self, photo_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
 
-    def list_photos(self, limit: int, offset: int, person_id: int | None = None) -> list[sqlite3.Row]:
-        if person_id is None:
-            return self.db.execute(
-                "SELECT * FROM photos ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)
-            ).fetchall()
+    def list_photos(self, limit: int, offset: int, person_ids: list[int] | None = None) -> list[sqlite3.Row]:
+        """Newest first. With person_ids, only photos that include every one of those people."""
+        where, params = self._person_filter(person_ids)
         return self.db.execute(
-            """SELECT DISTINCT p.* FROM photos p JOIN faces f ON f.photo_id = p.id
-               WHERE f.person_id = ? ORDER BY p.id DESC LIMIT ? OFFSET ?""",
-            (person_id, limit, offset),
+            f"SELECT p.* FROM photos p {where} ORDER BY p.id DESC LIMIT ? OFFSET ?", (*params, limit, offset)
         ).fetchall()
+
+    def count_photos(self, person_ids: list[int] | None = None) -> int:
+        where, params = self._person_filter(person_ids)
+        return self.db.execute(f"SELECT COUNT(*) FROM photos p {where}", params).fetchone()[0]
+
+    @staticmethod
+    def _person_filter(person_ids: list[int] | None) -> tuple[str, tuple]:
+        ids = sorted(set(person_ids or []))
+        if not ids:
+            return "", ()
+        marks = ",".join("?" * len(ids))
+        return (
+            f"""WHERE (SELECT COUNT(DISTINCT f.person_id) FROM faces f
+                       WHERE f.photo_id = p.id AND f.person_id IN ({marks})) = ?""",
+            (*ids, len(ids)),
+        )
 
     def faces_for_photo(self, photo_id: int) -> list[sqlite3.Row]:
         return self.db.execute(
