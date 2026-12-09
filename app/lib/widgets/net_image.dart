@@ -1,23 +1,46 @@
 import 'package:material_ui/material_ui.dart';
 
-/// A server image with a placeholder while loading and an icon if it fails.
+import '../theme.dart';
+
+/// A server image that fades in softly, with a quiet placeholder.
 class NetImage extends StatelessWidget {
-  const NetImage(this.url, {super.key, this.fit = BoxFit.cover});
+  const NetImage(
+    this.url, {
+    super.key,
+    this.fit = BoxFit.cover,
+    this.semanticLabel,
+  });
 
   final String url;
   final BoxFit fit;
+  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Image.network(
       url,
       fit: fit,
-      loadingBuilder: (context, child, progress) =>
-          progress == null ? child : ColoredBox(color: colors.surfaceContainerHighest),
+      semanticLabel: semanticLabel,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || reduceMotion) return child;
+        return AnimatedOpacity(
+          opacity: frame == null ? 0 : 1,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOut,
+          child: child,
+        );
+      },
       errorBuilder: (context, error, stack) => ColoredBox(
-        color: colors.surfaceContainerHighest,
-        child: Icon(Icons.broken_image_outlined, color: colors.outline),
+        color: p.line,
+        child: Center(
+          child: Icon(
+            Icons.image_not_supported_outlined,
+            color: p.lichen,
+            size: 22,
+          ),
+        ),
       ),
     );
   }

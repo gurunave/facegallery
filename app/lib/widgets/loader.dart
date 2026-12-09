@@ -2,13 +2,26 @@ import 'package:material_ui/material_ui.dart';
 
 import 'photo_grid.dart';
 
-/// Loads data, then builds it; shows a spinner while loading and an error with
-/// a retry button if loading fails. Pull down to reload.
+/// Loads data, then builds it; a quiet spinner while loading, and a clear
+/// message with a retry button if loading fails. Pull down to reload.
 class Loader<T> extends StatefulWidget {
-  const Loader({super.key, required this.load, required this.builder});
+  const Loader({
+    super.key,
+    required this.load,
+    required this.builder,
+    this.serverUrl,
+  });
 
   final Future<T> Function() load;
-  final Widget Function(BuildContext context, T data, VoidCallback reload) builder;
+  final Widget Function(
+    BuildContext context,
+    T data,
+    Future<void> Function() reload,
+  )
+  builder;
+
+  /// Shown in the error message so people know which server was tried.
+  final String? serverUrl;
 
   @override
   State<Loader<T>> createState() => _LoaderState<T>();
@@ -28,14 +41,24 @@ class _LoaderState<T> extends State<Loader<T>> {
     return FutureBuilder<T>(
       future: _future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+        if (snapshot.connectionState != ConnectionState.done &&
+            !snapshot.hasData) {
+          return const Center(
+            child: SizedBox.square(
+              dimension: 28,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+          );
         }
         if (snapshot.hasError) {
           return MessageView(
             icon: Icons.cloud_off_outlined,
-            text: 'Could not reach the server.\n${snapshot.error}',
-            onRetry: _reload,
+            title: "Can't reach the server",
+            text: widget.serverUrl == null
+                ? 'Check that the server is running, then try again.'
+                : 'Check that the server is running at ${widget.serverUrl}, then try again.',
+            actionLabel: 'Try again',
+            onAction: _reload,
           );
         }
         return RefreshIndicator(

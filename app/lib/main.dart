@@ -4,27 +4,30 @@ import 'api.dart';
 import 'screens/capture_page.dart';
 import 'screens/people_page.dart';
 import 'screens/photos_page.dart';
+import 'theme.dart';
 
 void main() {
   runApp(FaceGalleryApp(api: GalleryApi()));
 }
 
 class FaceGalleryApp extends StatelessWidget {
-  const FaceGalleryApp({super.key, required this.api});
+  const FaceGalleryApp({
+    super.key,
+    required this.api,
+    this.themeMode = ThemeMode.system,
+  });
 
   final GalleryApi api;
+  final ThemeMode themeMode;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Face Gallery',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: themeMode,
       home: HomePage(api: api),
     );
   }
@@ -43,60 +46,85 @@ class _HomePageState extends State<HomePage> {
   int _tab = 0;
 
   static const _destinations = [
-    (icon: Icons.photo_camera_outlined, selected: Icons.photo_camera, label: 'Capture'),
+    (
+      icon: Icons.add_a_photo_outlined,
+      selected: Icons.add_a_photo,
+      label: 'Add photo',
+    ),
     (icon: Icons.people_outline, selected: Icons.people, label: 'People'),
-    (icon: Icons.photo_library_outlined, selected: Icons.photo_library, label: 'Photos'),
+    (
+      icon: Icons.photo_library_outlined,
+      selected: Icons.photo_library,
+      label: 'Photos',
+    ),
   ];
+
+  void _go(int i) => setState(() => _tab = i);
 
   @override
   Widget build(BuildContext context) {
-    // Pages are rebuilt when their tab is opened, so People and Photos
-    // always show what was uploaded last.
+    // People and Photos are rebuilt when opened, so they show the latest uploads.
+    // The Add photo page keeps its state, so the last result stays visible.
     final page = switch (_tab) {
-      0 => CapturePage(api: widget.api, onShowPerson: _showPeople),
-      1 => PeoplePage(api: widget.api),
-      _ => PhotosPage(api: widget.api),
+      1 => PeoplePage(api: widget.api, onAddPhoto: () => _go(0)),
+      2 => PhotosPage(api: widget.api, onAddPhoto: () => _go(0)),
+      _ => null,
     };
-    final wide = MediaQuery.sizeOf(context).width >= 800;
-    if (wide) {
+    final body = Stack(
+      children: [
+        Offstage(
+          offstage: _tab != 0,
+          child: CapturePage(api: widget.api),
+        ),
+        ?page,
+      ],
+    );
+    final p = Palette.of(context);
+    if (MediaQuery.sizeOf(context).width >= 800) {
       return Scaffold(
         body: Row(
           children: [
             NavigationRail(
               selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: _go,
               labelType: NavigationRailLabelType.all,
+              minWidth: 92,
+              groupAlignment: -0.85,
               destinations: [
                 for (final d in _destinations)
                   NavigationRailDestination(
                     icon: Icon(d.icon),
                     selectedIcon: Icon(d.selected),
                     label: Text(d.label),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                   ),
               ],
             ),
-            const VerticalDivider(width: 1),
-            Expanded(child: page),
+            VerticalDivider(width: 1, color: p.line),
+            Expanded(child: body),
           ],
         ),
       );
     }
     return Scaffold(
-      body: page,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: [
-          for (final d in _destinations)
-            NavigationDestination(
-              icon: Icon(d.icon),
-              selectedIcon: Icon(d.selected),
-              label: d.label,
-            ),
-        ],
+      body: body,
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: p.line)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: _go,
+          destinations: [
+            for (final d in _destinations)
+              NavigationDestination(
+                icon: Icon(d.icon),
+                selectedIcon: Icon(d.selected),
+                label: d.label,
+              ),
+          ],
+        ),
       ),
     );
   }
-
-  void _showPeople() => setState(() => _tab = 1);
 }

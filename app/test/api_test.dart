@@ -7,8 +7,13 @@ import 'fake_server.dart';
 void main() {
   test('parses people and photos', () async {
     final api = fakeApi(
-      persons: [personJson(1, name: 'Asha', photos: 3), personJson(2)],
-      photos: [photoJson(5, [1, 2])],
+      persons: [
+        personJson(1, name: 'Asha', photos: 3),
+        personJson(2),
+      ],
+      photos: [
+        photoJson(5, [1, 2]),
+      ],
     );
     final people = await api.persons();
     expect(people.map((p) => p.displayName), ['Asha', 'Person 2']);
@@ -34,11 +39,20 @@ void main() {
     final api = fakeApi();
     expect(
       () => api.person(7),
-      throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Person not found')),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.message,
+          'message',
+          'Person not found',
+        ),
+      ),
     );
   });
 
   test('trailing slash in base URL is ignored', () {
-    expect(GalleryApi(baseUrl: 'http://x:8000/').url('/persons'), 'http://x:8000/persons');
+    expect(
+      GalleryApi(baseUrl: 'http://x:8000/').url('/persons'),
+      'http://x:8000/persons',
+    );
   });
 }

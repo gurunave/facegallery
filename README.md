@@ -75,6 +75,14 @@ flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8000   # your compute
 
 Tests: `flutter analyze && flutter test`
 
+### Look and feel
+
+A calm grey-green palette ("eucalyptus") with one accent, heather, kept for faces only:
+face outlines on photos, the selected face, and new people. Names and titles use
+Literata, controls use Figtree. Both fonts are bundled in `app/assets/fonts` under the
+SIL Open Font License (licence files alongside), so the app needs no font CDN.
+Colours, type and shapes live in `app/lib/theme.dart`. Light and dark follow the device.
+
 ## Next steps
 
 - Merge two people the model split, and move a wrongly filed face.

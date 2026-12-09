@@ -55,12 +55,24 @@ class Store:
         self.thumb_dir = self.data_dir / "thumbs"
         self.photo_dir.mkdir(parents=True, exist_ok=True)
         self.thumb_dir.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.data_dir / "facegallery.db", check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute("PRAGMA foreign_keys = ON")
+        self.db_path = self.data_dir / "facegallery.db"
+        # Requests run on a thread pool: each thread gets its own connection,
+        # since one SQLite connection must not be used by two threads at once.
+        self._local = threading.local()
+        self.db.execute("PRAGMA journal_mode = WAL")  # readers don't wait for a writer
         self.db.executescript(SCHEMA)
         # One writer at a time keeps face grouping consistent between uploads.
         self.lock = threading.RLock()
+
+    @property
+    def db(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.db_path, timeout=30)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON")
+            self._local.conn = conn
+        return conn
 
     # ---- persons -------------------------------------------------------
     def centroids(self) -> tuple[list[int], np.ndarray]:
