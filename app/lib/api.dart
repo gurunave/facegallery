@@ -15,19 +15,40 @@ class ApiException implements Exception {
 /// Client for the facegallery server.
 class GalleryApi {
   GalleryApi({String baseUrl = apiBaseUrl, http.Client? client})
-      : baseUrl = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl,
-        _client = client ?? http.Client();
+    : _baseUrl = normaliseServerUrl(baseUrl),
+      _client = client ?? http.Client();
 
-  final String baseUrl;
+  String _baseUrl;
   final http.Client _client;
+
+  /// Address of the server, without a trailing slash.
+  String get baseUrl => _baseUrl;
+  set baseUrl(String value) => _baseUrl = normaliseServerUrl(value);
+
+  /// Whether a facegallery server answers at [address] (defaults to the current one).
+  Future<bool> checkServer([String? address]) async {
+    final base = address == null ? _baseUrl : normaliseServerUrl(address);
+    try {
+      final r = await _client
+          .get(Uri.parse('$base/health'))
+          .timeout(const Duration(seconds: 6));
+      return r.statusCode == 200 && r.body.contains('ok');
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Full address of a server path such as /photos/1/image.
   String url(String path) => '$baseUrl$path';
 
   Future<Photo> uploadPhoto(List<int> bytes, String filename) async {
     final request = http.MultipartRequest('POST', Uri.parse(url('/photos')))
-      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    final response = await http.Response.fromStream(await _client.send(request));
+      ..files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: filename),
+      );
+    final response = await http.Response.fromStream(
+      await _client.send(request),
+    );
     return Photo.fromJson(_decode(response) as Map<String, dynamic>);
   }
 
@@ -57,7 +78,8 @@ class GalleryApi {
     _decode(await _client.delete(Uri.parse(url('/photos/$id'))));
   }
 
-  Future<Object?> _get(String path) async => _decode(await _client.get(Uri.parse(url(path))));
+  Future<Object?> _get(String path) async =>
+      _decode(await _client.get(Uri.parse(url(path))));
 
   Object? _decode(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -65,9 +87,21 @@ class GalleryApi {
     }
     var message = 'Server error ${response.statusCode}';
     try {
-      final detail = (jsonDecode(response.body) as Map<String, dynamic>)['detail'];
+      final detail =
+          (jsonDecode(response.body) as Map<String, dynamic>)['detail'];
       if (detail is String) message = detail;
     } catch (_) {}
     throw ApiException(message);
   }
+}
+
+/// Trims the address, adds http:// when no scheme is given and drops a trailing slash.
+String normaliseServerUrl(String value) {
+  var v = value.trim();
+  if (v.isEmpty) return v;
+  if (!v.contains('://')) v = 'http://$v';
+  while (v.endsWith('/')) {
+    v = v.substring(0, v.length - 1);
+  }
+  return v;
 }

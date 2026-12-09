@@ -5,24 +5,30 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 Map<String, dynamic> photoJson(int id, List<int> personIds) => {
-      'id': id,
-      'url': '/photos/$id/image',
-      'width': 400,
-      'height': 300,
-      'created_at': '2026-12-09T10:00:00+00:00',
-      'faces': [
-        for (final (i, p) in personIds.indexed)
-          {'id': id * 10 + i, 'person_id': p, 'bbox': [1, 2, 3, 4], 'score': 0.9, 'thumb_url': '/faces/${id * 10 + i}/thumb'}
-      ],
-    };
+  'id': id,
+  'url': '/photos/$id/image',
+  'width': 400,
+  'height': 300,
+  'created_at': '2026-12-09T10:00:00+00:00',
+  'faces': [
+    for (final (i, p) in personIds.indexed)
+      {
+        'id': id * 10 + i,
+        'person_id': p,
+        'bbox': [1, 2, 3, 4],
+        'score': 0.9,
+        'thumb_url': '/faces/${id * 10 + i}/thumb',
+      },
+  ],
+};
 
 Map<String, dynamic> personJson(int id, {String? name, int photos = 1}) => {
-      'id': id,
-      'name': name,
-      'face_count': photos,
-      'photo_count': photos,
-      'cover_url': '/faces/$id/thumb',
-    };
+  'id': id,
+  'name': name,
+  'face_count': photos,
+  'photo_count': photos,
+  'cover_url': '/faces/$id/thumb',
+};
 
 /// A GalleryApi backed by an in-memory fake of the server; records requests.
 GalleryApi fakeApi({
@@ -34,8 +40,11 @@ GalleryApi fakeApi({
   final client = MockClient((request) async {
     requests?.add(request);
     final path = request.url.path;
-    http.Response json(Object body, [int status = 200]) =>
-        http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
+    http.Response json(Object body, [int status = 200]) => http.Response(
+      jsonEncode(body),
+      status,
+      headers: {'content-type': 'application/json'},
+    );
 
     if (request.method == 'GET' && path == '/persons') return json(persons);
     if (request.method == 'GET' && path == '/photos') return json(photos);
@@ -50,7 +59,9 @@ GalleryApi fakeApi({
       }
       return json({...person, 'photos': personPhotos[id] ?? []});
     }
-    if (request.method == 'POST' && path == '/photos') return json(photoJson(99, [1, 2]), 201);
+    if (request.method == 'POST' && path == '/photos') {
+      return json(photoJson(99, [1, 2]), 201);
+    }
     return json({'detail': 'Not found'}, 404);
   });
   return GalleryApi(baseUrl: 'http://server.test', client: client);

@@ -3,11 +3,17 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../models.dart';
 import '../screens/photo_view_page.dart';
+import '../theme.dart';
 import 'net_image.dart';
 
-/// Grid of photo tiles; tapping one opens it full size.
-class PhotoGrid extends StatelessWidget {
-  const PhotoGrid({super.key, required this.api, required this.photos, this.onChanged});
+/// Photo tiles as a sliver; tapping one opens it full size.
+class PhotoGridSliver extends StatelessWidget {
+  const PhotoGridSliver({
+    super.key,
+    required this.api,
+    required this.photos,
+    this.onChanged,
+  });
 
   final GalleryApi api;
   final List<Photo> photos;
@@ -17,60 +23,124 @@ class PhotoGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(8),
-      physics: const AlwaysScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 200,
-        mainAxisSpacing: 6,
-        crossAxisSpacing: 6,
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      sliver: SliverGrid.builder(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 180,
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+        ),
+        itemCount: photos.length,
+        itemBuilder: (context, i) {
+          final photo = photos[i];
+          final faces = photo.faces.length;
+          return Semantics(
+            button: true,
+            label: faces == 0
+                ? 'Photo'
+                : 'Photo with $faces ${faces == 1 ? 'person' : 'people'}',
+            child: ClipRSuperellipse(
+              borderRadius: BorderRadius.circular(14),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Ink(
+                  key: ValueKey('photo-${photo.id}'),
+                  child: InkWell(
+                    onTap: () async {
+                      final deleted = await Navigator.of(context).push<bool>(
+                        MaterialPageRoute(
+                          builder: (_) => PhotoViewPage(api: api, photo: photo),
+                        ),
+                      );
+                      if (deleted == true) onChanged?.call();
+                    },
+                    child: Hero(
+                      tag: 'photo-${photo.id}',
+                      child: NetImage(api.url(photo.url)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
-      itemCount: photos.length,
-      itemBuilder: (context, i) {
-        final photo = photos[i];
-        return InkWell(
-          key: ValueKey('photo-${photo.id}'),
-          onTap: () async {
-            final deleted = await Navigator.of(context).push<bool>(
-              MaterialPageRoute(builder: (_) => PhotoViewPage(api: api, photo: photo)),
-            );
-            if (deleted == true) onChanged?.call();
-          },
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Hero(tag: 'photo-${photo.id}', child: NetImage(api.url(photo.url))),
-          ),
-        );
-      },
     );
   }
 }
 
-/// Shows a message in the middle of the page, with an optional retry button.
+/// A calm, centred message for empty pages and errors, with one action.
 class MessageView extends StatelessWidget {
-  const MessageView({super.key, required this.icon, required this.text, this.onRetry});
+  const MessageView({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.text,
+    this.actionLabel,
+    this.onAction,
+    this.secondaryLabel,
+    this.onSecondary,
+  });
 
   final IconData icon;
-  final String text;
-  final VoidCallback? onRetry;
+  final String title;
+  final String? text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: colors.outline),
-            const SizedBox(height: 12),
-            Text(text, textAlign: TextAlign.center),
-            if (onRetry != null) ...[
-              const SizedBox(height: 12),
-              OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: p.heatherSoft,
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+                child: SizedBox.square(
+                  dimension: 76,
+                  child: Icon(icon, size: 32, color: p.ink),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(title, style: t.headlineSmall, textAlign: TextAlign.center),
+              if (text != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  text!,
+                  style: t.bodyMedium?.copyWith(color: p.lichen),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              if (onAction != null) ...[
+                const SizedBox(height: 22),
+                FilledButton(
+                  onPressed: onAction,
+                  child: Text(actionLabel ?? 'Try again'),
+                ),
+              ],
+              if (onSecondary != null) ...[
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: onSecondary,
+                  child: Text(secondaryLabel ?? ''),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

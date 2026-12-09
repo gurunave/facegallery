@@ -1,16 +1,23 @@
+import 'dart:typed_data';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../theme.dart';
+import '../widgets/face_photo.dart';
 import '../widgets/net_image.dart';
+import '../widgets/page_header.dart';
+import '../widgets/pebble.dart';
+import 'person_page.dart';
+import 'server_sheet.dart';
 
-/// Take or choose a photo and upload it; shows the faces that were found.
+/// Take or choose a photo and upload it; shows who was found in it.
 class CapturePage extends StatefulWidget {
-  const CapturePage({super.key, required this.api, this.onShowPerson, this.picker});
+  const CapturePage({super.key, required this.api, this.picker});
 
   final GalleryApi api;
-  final VoidCallback? onShowPerson;
   final ImagePicker? picker;
 
   @override
@@ -19,17 +26,30 @@ class CapturePage extends StatefulWidget {
 
 class _CapturePageState extends State<CapturePage> {
   late final ImagePicker _picker = widget.picker ?? ImagePicker();
+  Uint8List? _bytes; // the picked photo, shown straight away
   bool _uploading = false;
   Photo? _result;
+  Map<int, Person> _people = const {};
   String? _error;
+  bool _serverProblem = false;
 
   Future<void> _pick(ImageSource source) async {
     final XFile? file;
     try {
       // Phone photos are large; 2048 px is plenty for face recognition.
-      file = await _picker.pickImage(source: source, maxWidth: 2048, maxHeight: 2048, imageQuality: 90);
+      file = await _picker.pickImage(
+        source: source,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 90,
+      );
     } catch (e) {
-      setState(() => _error = 'Could not open the ${source == ImageSource.camera ? 'camera' : 'gallery'}: $e');
+      setState(() {
+        _serverProblem = false;
+        _error = source == ImageSource.camera
+            ? "The camera didn't open. Check that the app is allowed to use it."
+            : "Your photos didn't open. Check that the app is allowed to see them.";
+      });
       return;
     }
     if (file == null) return;
@@ -37,17 +57,32 @@ class _CapturePageState extends State<CapturePage> {
   }
 
   /// Uploads image bytes and shows the result.
-  Future<void> upload(List<int> bytes, String name) async {
+  Future<void> upload(Uint8List bytes, String name) async {
     setState(() {
+      _bytes = bytes;
       _uploading = true;
       _error = null;
       _result = null;
     });
     try {
       final photo = await widget.api.uploadPhoto(bytes, name);
-      if (mounted) setState(() => _result = photo);
+      final people = photo.faces.isEmpty
+          ? <Person>[]
+          : await widget.api.persons();
+      if (!mounted) return;
+      setState(() {
+        _result = photo;
+        _people = {for (final p in people) p.id: p};
+      });
     } catch (e) {
-      if (mounted) setState(() => _error = 'Upload failed: $e');
+      if (mounted) {
+        setState(() {
+          _serverProblem = e is! ApiException; // no answer, rather than an error from the server
+          _error = _serverProblem
+              ? "The photo wasn't uploaded: the server at ${widget.api.baseUrl} didn't answer."
+              : "The photo wasn't uploaded. $e";
+        });
+      }
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -55,108 +90,433 @@ class _CapturePageState extends State<CapturePage> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final busy = _uploading;
     return Scaffold(
-      appBar: AppBar(title: const Text('Face Gallery')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 32),
+          child: ContentColumn(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  title: 'Add a photo',
+                  subtitle: 'The faces in it are found, and the photo is filed under each person.',
+                  trailing: IconButton(
+                    tooltip: 'Server address',
+                    icon: const Icon(Icons.dns_outlined),
+                    color: p.lichen,
+                    onPressed: () => showServerSheet(context, widget.api),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _Viewfinder(
+                    api: widget.api,
+                    bytes: _bytes,
+                    uploading: busy,
+                    result: _result,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => _pick(ImageSource.camera),
+                          icon: const Icon(
+                            Icons.photo_camera_outlined,
+                            size: 20,
+                          ),
+                          label: const Text('Take photo'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => _pick(ImageSource.gallery),
+                          icon: const Icon(
+                            Icons.photo_library_outlined,
+                            size: 20,
+                          ),
+                          label: const Text('Choose photo'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: p.alertSoft,
+                        shape: RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.error_outline, color: p.alert, size: 20),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _error!,
+                                    style: t.bodyMedium?.copyWith(
+                                      color: p.alert,
+                                    ),
+                                  ),
+                                  if (_serverProblem)
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.zero,
+                                        foregroundColor: p.alert,
+                                      ),
+                                      onPressed: () =>
+                                          showServerSheet(context, widget.api),
+                                      child: const Text(
+                                        'Change server address',
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (_result != null)
+                  _Found(api: widget.api, photo: _result!, people: _people),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The photo frame: an invitation when empty, the photo breathing softly
+/// while it uploads, then the photo with its faces outlined.
+class _Viewfinder extends StatefulWidget {
+  const _Viewfinder({
+    required this.api,
+    required this.bytes,
+    required this.uploading,
+    required this.result,
+  });
+
+  final GalleryApi api;
+  final Uint8List? bytes;
+  final bool uploading;
+  final Photo? result;
+
+  @override
+  State<_Viewfinder> createState() => _ViewfinderState();
+}
+
+class _ViewfinderState extends State<_Viewfinder>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _breath = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncBreath();
+  }
+
+  @override
+  void didUpdateWidget(_Viewfinder old) {
+    super.didUpdateWidget(old);
+    _syncBreath();
+  }
+
+  void _syncBreath() {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (widget.uploading && !reduceMotion) {
+      if (!_breath.isAnimating) _breath.repeat(reverse: true);
+    } else {
+      _breath.stop();
+      _breath.value = widget.uploading ? 1 : 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final radius = BorderRadius.circular(30);
+    Widget content;
+    final result = widget.result;
+    if (result != null) {
+      content = Padding(
+        padding: const EdgeInsets.all(12),
+        child: FacePhoto(
+          image: widget.bytes != null
+              ? Image.memory(
+                  widget.bytes!,
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                )
+              : NetImage(widget.api.url(result.url), fit: BoxFit.fill),
+          width: result.width,
+          height: result.height,
+          faces: result.faces,
+        ),
+      );
+    } else if (widget.bytes != null) {
+      content = Stack(
+        fit: StackFit.expand,
         children: [
-          Text('Add a photo', style: text.titleLarge),
-          const SizedBox(height: 4),
-          const Text('Faces are found on the server and each photo is filed under the people in it.'),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              FilledButton.icon(
-                onPressed: _uploading ? null : () => _pick(ImageSource.camera),
-                icon: const Icon(Icons.photo_camera),
-                label: const Text('Take photo'),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Opacity(
+              opacity: 0.55,
+              child: Image.memory(
+                widget.bytes!,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
               ),
-              OutlinedButton.icon(
-                onPressed: _uploading ? null : () => _pick(ImageSource.gallery),
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Choose photo'),
+            ),
+          ),
+          Center(
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: p.paper,
+                shape: const StadiumBorder(),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                child: Text(
+                  'Looking for faces…',
+                  style: t.labelLarge?.copyWith(color: p.ink),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.center_focus_weak_outlined, size: 40, color: p.lichen),
+              const SizedBox(height: 14),
+              Text(
+                'Your photo appears here',
+                style: t.titleMedium?.copyWith(color: p.ink),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Group photos work well. Faces turned towards the camera are easiest to recognise.',
+                style: t.bodySmall,
+                textAlign: TextAlign.center,
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          if (_uploading)
-            const Column(
-              children: [
-                LinearProgressIndicator(),
-                SizedBox(height: 8),
-                Text('Uploading and looking for faces…'),
-              ],
-            ),
-          if (_error != null)
-            Card(
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: ListTile(leading: const Icon(Icons.error_outline), title: Text(_error!)),
-            ),
-          if (_result != null)
-            Align(
-              alignment: Alignment.topLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: _ResultCard(api: widget.api, photo: _result!, onShowPeople: widget.onShowPerson),
+        ),
+      );
+    }
+
+    return Semantics(
+      liveRegion: true,
+      label: widget.uploading ? 'Uploading photo and looking for faces' : null,
+      child: AnimatedBuilder(
+        animation: _breath,
+        builder: (context, child) {
+          final b = Curves.easeInOut.transform(_breath.value);
+          return DecoratedBox(
+            decoration: ShapeDecoration(
+              color: p.paper,
+              shape: RoundedSuperellipseBorder(
+                borderRadius: radius,
+                side: BorderSide(
+                  color: Color.lerp(
+                    p.line,
+                    p.heather,
+                    widget.uploading ? 0.35 + 0.65 * b : 0,
+                  )!,
+                  width: widget.uploading ? 1.5 + 1.5 * b : 1.2,
+                ),
               ),
             ),
+            child: child,
+          );
+        },
+        child: ClipRSuperellipse(
+          borderRadius: radius,
+          child: AspectRatio(
+            aspectRatio: 4 / 3,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 260),
+              child: KeyedSubtree(
+                key: ValueKey(
+                  result?.id ?? (widget.bytes == null ? 'empty' : 'busy'),
+                ),
+                child: content,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Who was found in the photo just uploaded.
+class _Found extends StatelessWidget {
+  const _Found({required this.api, required this.photo, required this.people});
+
+  final GalleryApi api;
+  final Photo photo;
+  final Map<int, Person> people;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final count = photo.faces.length;
+    if (count == 0) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('No faces found', style: t.headlineSmall),
+            const SizedBox(height: 6),
+            Text(
+              "The photo is saved under Photos. To file it under people, try one where faces are clear and turned towards the camera.",
+              style: t.bodyMedium?.copyWith(color: p.lichen),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            count == 1 ? 'Filed under 1 person' : 'Filed under $count people',
+            style: t.headlineSmall,
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 18,
+            runSpacing: 18,
+            children: [
+              for (final f in photo.faces)
+                _FoundFace(api: api, face: f, person: people[f.personId]),
+            ],
+          ),
         ],
       ),
     );
   }
 }
 
-class _ResultCard extends StatelessWidget {
-  const _ResultCard({required this.api, required this.photo, this.onShowPeople});
+class _FoundFace extends StatelessWidget {
+  const _FoundFace({
+    required this.api,
+    required this.face,
+    required this.person,
+  });
 
   final GalleryApi api;
-  final Photo photo;
-  final VoidCallback? onShowPeople;
+  final Face face;
+  final Person? person;
 
   @override
   Widget build(BuildContext context) {
-    final count = photo.faces.length;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            height: 320,
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: NetImage(api.url(photo.url), fit: BoxFit.contain),
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final isNew = person != null && person!.photoCount == 1;
+    final name = person?.displayName ?? 'Person ${face.personId}';
+    return SizedBox(
+      width: 84,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => PersonPage(api: api, personId: face.personId),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              count == 0 ? 'No faces found in this photo.' : '$count ${count == 1 ? 'face' : 'faces'} found',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          if (count > 0)
-            SizedBox(
-              height: 72,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  for (final f in photo.faces)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ClipOval(child: SizedBox.square(dimension: 64, child: NetImage(api.url(f.thumbUrl)))),
-                    ),
-                ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              Pebble(
+                size: 72,
+                child: NetImage(api.url(face.thumbUrl), semanticLabel: name),
               ),
-            ),
-          if (count > 0)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(onPressed: onShowPeople, child: const Text('See people')),
-            ),
-        ],
+              const SizedBox(height: 8),
+              Text(
+                name,
+                style: t.titleSmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              if (isNew)
+                DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: p.heatherSoft,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 1,
+                    ),
+                    child: Text(
+                      'New',
+                      style: t.labelSmall?.copyWith(color: p.ink),
+                    ),
+                  ),
+                )
+              else if (person != null)
+                Text(
+                  '${person!.photoCount} photos',
+                  style: t.bodySmall,
+                  maxLines: 1,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

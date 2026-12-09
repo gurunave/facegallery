@@ -177,13 +177,18 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                 # Square crop around the face with some margin.
                 cx, cy = (face["x1"] + face["x2"]) / 2, (face["y1"] + face["y2"]) / 2
                 half = max(face["x2"] - face["x1"], face["y2"] - face["y1"]) * 0.8
-                box = (
-                    int(max(0, cx - half)), int(max(0, cy - half)),
-                    int(min(img.width, cx + half)), int(min(img.height, cy + half)),
-                )
+                # Clamp to the photo: detected boxes can reach past its edges.
+                x1 = int(min(max(0, cx - half), img.width - 1))
+                y1 = int(min(max(0, cy - half), img.height - 1))
+                x2 = int(max(min(img.width, cx + half), x1 + 1))
+                y2 = int(max(min(img.height, cy + half), y1 + 1))
+                box = (x1, y1, x2, y2)
                 crop = img.crop(box)
                 crop.thumbnail((THUMB_SIZE, THUMB_SIZE))
-                crop.save(path, "JPEG", quality=85)
+                # Write then rename, so a parallel request never serves a half-written file.
+                tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+                crop.save(tmp, "JPEG", quality=85)
+                tmp.replace(path)
         return FileResponse(path, media_type="image/jpeg")
 
     @app.get("/persons", response_model=list[PersonOut])
