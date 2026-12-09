@@ -75,6 +75,21 @@ flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8000   # your compute
 
 Tests: `flutter analyze && flutter test`
 
+### Phone app
+
+- **Android:** download the APK from the repository's Releases page and open it on the
+  phone (allow installing from your browser or file app when asked). Build it yourself with
+  `flutter build apk --release`. Release builds are signed with the debug key until a
+  release key is set up, which is fine for installing directly but not for the Play Store.
+- **Server address:** on first start the app points at `http://localhost:8000`. Tap the
+  server button on Add photo (or "Change server address" on any connection message),
+  enter the address of the computer running the server, for example
+  `http://192.168.1.10:8000`, and use Check connection. Start the server with
+  `--host 0.0.0.0` so other devices on the network can reach it.
+- **iOS:** needs a Mac with Xcode. Open `app/ios/Runner.xcworkspace`, choose your team
+  under Signing & Capabilities, then `flutter run --release` on a connected iPhone, or
+  `flutter build ipa` to distribute through TestFlight (needs an Apple Developer account).
+
 ### Look and feel
 
 A calm grey-green palette ("eucalyptus") with one accent, heather, kept for faces only:

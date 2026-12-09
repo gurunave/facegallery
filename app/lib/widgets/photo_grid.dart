@@ -79,6 +79,8 @@ class MessageView extends StatelessWidget {
     this.text,
     this.actionLabel,
     this.onAction,
+    this.secondaryLabel,
+    this.onSecondary,
   });
 
   final IconData icon;
@@ -86,6 +88,8 @@ class MessageView extends StatelessWidget {
   final String? text;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +130,13 @@ class MessageView extends StatelessWidget {
                 FilledButton(
                   onPressed: onAction,
                   child: Text(actionLabel ?? 'Try again'),
+                ),
+              ],
+              if (onSecondary != null) ...[
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: onSecondary,
+                  child: Text(secondaryLabel ?? ''),
                 ),
               ],
             ],

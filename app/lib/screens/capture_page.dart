@@ -11,6 +11,7 @@ import '../widgets/net_image.dart';
 import '../widgets/page_header.dart';
 import '../widgets/pebble.dart';
 import 'person_page.dart';
+import 'server_sheet.dart';
 
 /// Take or choose a photo and upload it; shows who was found in it.
 class CapturePage extends StatefulWidget {
@@ -30,6 +31,7 @@ class _CapturePageState extends State<CapturePage> {
   Photo? _result;
   Map<int, Person> _people = const {};
   String? _error;
+  bool _serverProblem = false;
 
   Future<void> _pick(ImageSource source) async {
     final XFile? file;
@@ -42,11 +44,12 @@ class _CapturePageState extends State<CapturePage> {
         imageQuality: 90,
       );
     } catch (e) {
-      setState(
-        () => _error = source == ImageSource.camera
+      setState(() {
+        _serverProblem = false;
+        _error = source == ImageSource.camera
             ? "The camera didn't open. Check that the app is allowed to use it."
-            : "Your photos didn't open. Check that the app is allowed to see them.",
-      );
+            : "Your photos didn't open. Check that the app is allowed to see them.";
+      });
       return;
     }
     if (file == null) return;
@@ -72,7 +75,14 @@ class _CapturePageState extends State<CapturePage> {
         _people = {for (final p in people) p.id: p};
       });
     } catch (e) {
-      if (mounted) setState(() => _error = "The photo wasn't uploaded. $e");
+      if (mounted) {
+        setState(() {
+          _serverProblem = e is! ApiException; // no answer, rather than an error from the server
+          _error = _serverProblem
+              ? "The photo wasn't uploaded: the server at ${widget.api.baseUrl} didn't answer."
+              : "The photo wasn't uploaded. $e";
+        });
+      }
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -91,9 +101,15 @@ class _CapturePageState extends State<CapturePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const PageHeader(
+                PageHeader(
                   title: 'Add a photo',
                   subtitle: 'The faces in it are found, and the photo is filed under each person.',
+                  trailing: IconButton(
+                    tooltip: 'Server address',
+                    icon: const Icon(Icons.dns_outlined),
+                    color: p.lichen,
+                    onPressed: () => showServerSheet(context, widget.api),
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -155,9 +171,28 @@ class _CapturePageState extends State<CapturePage> {
                             Icon(Icons.error_outline, color: p.alert, size: 20),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Text(
-                                _error!,
-                                style: t.bodyMedium?.copyWith(color: p.alert),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _error!,
+                                    style: t.bodyMedium?.copyWith(
+                                      color: p.alert,
+                                    ),
+                                  ),
+                                  if (_serverProblem)
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.zero,
+                                        foregroundColor: p.alert,
+                                      ),
+                                      onPressed: () =>
+                                          showServerSheet(context, widget.api),
+                                      child: const Text(
+                                        'Change server address',
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           ],

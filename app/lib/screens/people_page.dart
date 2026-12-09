@@ -23,7 +23,7 @@ class PeoplePage extends StatelessWidget {
       body: SafeArea(
         child: Loader<List<Person>>(
           load: api.persons,
-          serverUrl: api.baseUrl,
+          api: api,
           builder: (context, people, reload) {
             if (people.isEmpty) {
               return ListView(
@@ -57,7 +57,8 @@ class PeoplePage extends StatelessWidget {
                     gridDelegate:
                         const SliverGridDelegateWithMaxCrossAxisExtent(
                           maxCrossAxisExtent: 150,
-                      childAspectRatio: 0.74, // pebble plus two lines of text
+                          childAspectRatio:
+                              0.74, // pebble plus two lines of text
                           crossAxisSpacing: 8,
                           mainAxisSpacing: 12,
                         ),

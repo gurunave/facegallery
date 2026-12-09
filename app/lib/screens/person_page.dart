@@ -71,7 +71,7 @@ class _PersonPageState extends State<PersonPage> {
       body: Loader<PersonDetail>(
         key: _loaderKey,
         load: () => widget.api.person(widget.personId),
-        serverUrl: widget.api.baseUrl,
+        api: widget.api,
         builder: (context, detail, reload) {
           final person = detail.person;
           return CustomScrollView(

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
+import '../screens/server_sheet.dart';
 import 'photo_grid.dart';
 
 /// Loads data, then builds it; a quiet spinner while loading, and a clear
@@ -9,7 +11,7 @@ class Loader<T> extends StatefulWidget {
     super.key,
     required this.load,
     required this.builder,
-    this.serverUrl,
+    this.api,
   });
 
   final Future<T> Function() load;
@@ -20,8 +22,8 @@ class Loader<T> extends StatefulWidget {
   )
   builder;
 
-  /// Shown in the error message so people know which server was tried.
-  final String? serverUrl;
+  /// When given, the error names its server and offers to change it.
+  final GalleryApi? api;
 
   @override
   State<Loader<T>> createState() => _LoaderState<T>();
@@ -54,11 +56,17 @@ class _LoaderState<T> extends State<Loader<T>> {
           return MessageView(
             icon: Icons.cloud_off_outlined,
             title: "Can't reach the server",
-            text: widget.serverUrl == null
+            text: widget.api == null
                 ? 'Check that the server is running, then try again.'
-                : 'Check that the server is running at ${widget.serverUrl}, then try again.',
+                : 'Check that the server is running at ${widget.api!.baseUrl}, then try again.',
             actionLabel: 'Try again',
             onAction: _reload,
+            secondaryLabel: 'Change server address',
+            onSecondary: widget.api == null
+                ? null
+                : () async {
+                    if (await showServerSheet(context, widget.api!)) _reload();
+                  },
           );
         }
         return RefreshIndicator(

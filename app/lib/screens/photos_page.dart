@@ -22,7 +22,7 @@ class PhotosPage extends StatelessWidget {
       body: SafeArea(
         child: Loader<List<Photo>>(
           load: () => api.photos(limit: 200),
-          serverUrl: api.baseUrl,
+          api: api,
           builder: (context, photos, reload) {
             if (photos.isEmpty) {
               return ListView(

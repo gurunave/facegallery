@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'config.dart';
+import 'server_settings.dart';
 import 'screens/capture_page.dart';
 import 'screens/people_page.dart';
 import 'screens/photos_page.dart';
 import 'theme.dart';
 
-void main() {
-  runApp(FaceGalleryApp(api: GalleryApi()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final saved = await ServerSettings.load();
+  runApp(FaceGalleryApp(api: GalleryApi(baseUrl: saved ?? apiBaseUrl)));
 }
 
 class FaceGalleryApp extends StatelessWidget {
