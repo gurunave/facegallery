@@ -61,16 +61,40 @@
     </form>
   </header>
 
-  <section class="faces" aria-labelledby="faces-label">
-    <h2 id="faces-label" class="visually-hidden">People</h2>
-    <div class="faces-row" id="faces"></div>
+  <section class="faces" aria-labelledby="faces-label" id="faces-section" hidden>
+    <div class="faces-head">
+      <h2 id="faces-label">People <span class="faces-total" id="faces-total"></span></h2>
+      <div class="faces-tools">
+        <label class="face-search" id="face-search-wrap" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+          <span class="visually-hidden">Find someone by name</span>
+          <input type="search" id="face-search" placeholder="Find someone" autocomplete="off" enterkeyhint="search">
+        </label>
+        <button type="button" class="text-button faces-more" id="faces-more" aria-expanded="false" aria-controls="faces" hidden>See all</button>
+      </div>
+    </div>
+    <div class="faces-row" id="faces" data-expanded="false"></div>
+    <p class="faces-empty" id="faces-empty" aria-live="polite" hidden></p>
   </section>
 
   <div class="filterbar" id="filterbar" hidden>
-    <p id="filter-text" aria-live="polite"></p>
+    <div class="filter-main">
+      <div class="chips" id="chips"></div>
+      <p id="filter-text" aria-live="polite"></p>
+    </div>
     <div class="filter-actions">
-      <button type="button" class="text-button" id="share-link">Share link</button>
-      <a class="text-button" id="download-all" download>Download all</a>
+      <a class="pill pill-whatsapp" id="share-whatsapp" target="_blank" rel="noopener" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="wa" d="M12 2.2A9.8 9.8 0 0 0 3.6 17l-1.4 4.8 5-1.3A9.8 9.8 0 1 0 12 2.2zm0 17.9a8.1 8.1 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.1 8.1 0 1 1 12 20.1zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.6 6.6 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.3z"/></svg>
+        WhatsApp
+      </a>
+      <button type="button" class="pill" id="share-link" title="Copy link" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+        <span id="share-link-label">Copy link</span>
+      </button>
+      <a class="pill" id="download-all" title="Download all" download>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
+        <span id="download-label">Download all</span>
+      </a>
       <button type="button" class="text-button" id="clear">Show everyone</button>
     </div>
   </div>
@@ -96,13 +120,13 @@
         <button type="button" class="icon-button fav-toggle" id="viewer-fav" aria-pressed="false" aria-label="Add to favourites" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
         </button>
-        <button type="button" class="button button-ghost" id="viewer-share" hidden>
+        <button type="button" class="button button-ghost" id="viewer-share" aria-expanded="false" aria-controls="share-sheet">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>
           Share
         </button>
         <a class="button button-light" id="viewer-save" download>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
-          Save photo
+          Save
         </a>
       </div>
     </div>
@@ -113,6 +137,21 @@
       <img id="viewer-img" alt="">
       <button type="button" class="icon-button nav next" id="viewer-next" aria-label="Next photo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+    <div class="share-sheet" id="share-sheet" role="group" aria-labelledby="share-sheet-title" hidden>
+      <p class="share-sheet-title" id="share-sheet-title">Share this photo</p>
+      <a class="sheet-button sheet-whatsapp" id="sheet-whatsapp" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="wa" d="M12 2.2A9.8 9.8 0 0 0 3.6 17l-1.4 4.8 5-1.3A9.8 9.8 0 1 0 12 2.2zm0 17.9a8.1 8.1 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.1 8.1 0 1 1 12 20.1zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.6 6.6 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.3z"/></svg>
+        Send on WhatsApp
+      </a>
+      <button type="button" class="sheet-button" id="sheet-copy">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+        Copy link
+      </button>
+      <button type="button" class="sheet-button" id="sheet-native" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>
+        More apps…
       </button>
     </div>
     <div class="viewer-people" id="viewer-people-wrap">
