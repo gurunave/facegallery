@@ -53,11 +53,22 @@ def test_pin_guards_changes_but_not_viewing(pinned, engine):
 
 
 def test_guessing_the_pin_gets_locked_out(pinned):
-    for _ in range(10):
-        assert pinned.get("/admin", headers={"X-Admin-Pin": "nope"}).status_code == 401
-    assert pinned.get("/admin", headers={"X-Admin-Pin": "nope"}).status_code == 429
+    for guess in range(10):
+        assert pinned.get("/admin", headers={"X-Admin-Pin": f"{guess:04d}"}).status_code == 401
+    assert pinned.get("/admin", headers={"X-Admin-Pin": "0010"}).status_code == 429
     # Even the right PIN waits out the lockout.
     assert pinned.get("/admin", headers=PIN).status_code == 429
+
+
+def test_an_old_saved_pin_does_not_lock_the_phone_out(pinned, engine):
+    """A phone with the wrong PIN saved sends it with every upload and page load:
+    it keeps getting 'wrong PIN', and once the PIN is fixed it works at once."""
+    engine.register(RED, [identity(1)])
+    old = {"X-Admin-Pin": "0000"}
+    for _ in range(30):
+        assert post(pinned, RED, old).status_code == 401
+        assert pinned.get("/photos?include_hidden=true", headers=old).status_code == 401
+    assert post(pinned, RED, PIN).status_code == 201
 
 
 # ---- hiding -------------------------------------------------------------------

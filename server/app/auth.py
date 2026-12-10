@@ -1,31 +1,37 @@
 """The admin PIN: uploads and changes need it, viewing doesn't."""
+import hashlib
 import hmac
 import threading
 import time
-from collections import defaultdict, deque
+from collections import defaultdict
 
 from fastapi import HTTPException, Request
 
 HEADER = "X-Admin-Pin"
-MAX_FAILURES = 10  # wrong PINs from one address ...
+MAX_FAILURES = 10  # different wrong PINs from one address ...
 WINDOW = 300  # ... within this many seconds locks that address out for the same time
 
 
 class PinGuard:
     def __init__(self, pin: str):
         self.pin = pin
-        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        # Per address: each different wrong PIN (hashed) and when it was last tried.
+        # The same wrong PIN sent again and again (a phone with an old PIN
+        # saved, loading pages or uploading booth photos) counts once, so it
+        # gets "wrong PIN" answers instead of locking the address out. Guessing
+        # means trying different PINs, and that still gets locked out.
+        self._failures: dict[str, dict[bytes, float]] = defaultdict(dict)
         self._lock = threading.Lock()
 
     @property
     def required(self) -> bool:
         return bool(self.pin)
 
-    def _recent(self, client: str, now: float) -> deque[float]:
-        q = self._failures[client]
-        while q and now - q[0] > WINDOW:
-            q.popleft()
-        return q
+    def _recent(self, client: str, now: float) -> dict[bytes, float]:
+        tried = self._failures[client]
+        for key in [k for k, t in tried.items() if now - t > WINDOW]:
+            del tried[key]
+        return tried
 
     def is_admin(self, request: Request) -> bool:
         """Whether the request carries the right PIN (always true when no PIN is set).
@@ -44,7 +50,7 @@ class PinGuard:
                 raise HTTPException(429, "Too many wrong PINs. Try again in a few minutes.")
             if hmac.compare_digest(given.encode(), self.pin.encode()):
                 return True
-            self._failures[client].append(now)
+            self._failures[client][hashlib.sha256(given.encode()).digest()] = now
             return False
 
     def require(self, request: Request) -> None:

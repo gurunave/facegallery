@@ -474,19 +474,24 @@ class _StatusPill extends StatelessWidget {
       text = 'Uploading ${_photos(pending)}…';
       busy = true;
     } else if (failed > 0) {
-      final needsPin = queue.shots.any(
+      bool failedWith(bool Function(ApiException) test) => queue.shots.any(
         (s) =>
             s.status == ShotStatus.failed &&
             s.lastError is ApiException &&
-            (s.lastError as ApiException).needsPin,
+            test(s.lastError as ApiException),
       );
-      icon = needsPin ? Icons.lock_outline : Icons.error_outline;
+      final needsPin = failedWith((e) => e.needsPin);
+      final lockedOut = !needsPin && failedWith((e) => e.lockedOut);
+      icon = needsPin || lockedOut ? Icons.lock_outline : Icons.error_outline;
       text = needsPin
           ? "${_photos(failed)} couldn't be uploaded: the server needs the admin PIN. "
                 'Tap to add it.'
+          : lockedOut
+          ? "${_photos(failed)} couldn't be uploaded: too many wrong PINs. "
+                'Check the PIN, then try again in a few minutes.'
           : "${_photos(failed)} couldn't be uploaded. Tap to try again.";
       alert = true;
-      tap = needsPin ? onFixPin : onRetry;
+      tap = needsPin || lockedOut ? onFixPin : onRetry;
     } else if (uploaded > 0) {
       icon = Icons.cloud_done_outlined;
       text = uploaded == 1 ? 'Photo uploaded' : 'All $uploaded photos uploaded';

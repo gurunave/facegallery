@@ -59,8 +59,9 @@ A QR code in the corner opens the gallery. Hidden photos never appear.
 
 Start the server with `ADMIN_PIN` set (any text; longer is safer) and uploading, deleting,
 renaming, hiding, merging and managing events all need it. Viewing (the gallery, live
-screen, selfie search and downloads) stays open to guests. Ten wrong PINs from one device
-within five minutes lock that device out for five minutes. In the app, enter the PIN in
+screen, selfie search and downloads) stays open to guests. Ten different wrong PINs from one device
+within five minutes lock that device out for five minutes (an old PIN saved on a phone counts once, so it
+only gets "wrong PIN" answers). In the app, enter the PIN in
 Settings → Server address and PIN. Without `ADMIN_PIN`, anyone on the network can make
 changes, so set one before guests join the network.
 

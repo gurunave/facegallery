@@ -85,6 +85,23 @@ void main() {
       ]);
     });
 
+    test('while the server waits out wrong PINs, the app still shows what guests see', () async {
+      final a = api(
+        {
+          'GET /photos': (r) =>
+              r.url.queryParameters['include_hidden'] == 'true'
+              ? http.Response(
+                  '{"detail":"Too many wrong PINs. Try again in a few minutes."}',
+                  429,
+                )
+              : [photoJson(5, [])],
+        },
+        [],
+        pin: '0000',
+      );
+      expect((await a.photos()).single.id, 5);
+    });
+
     test('a refused change says what to do', () async {
       final a = api({
         'DELETE /photos/3': (_) => http.Response('{"detail":"x"}', 401),
@@ -343,6 +360,29 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(camera.taken, 1); // Enter went to the sheet, not the shutter
+    });
+
+    testWidgets('too many wrong PINs is named, and opens the PIN sheet', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BoothPage(
+            api: GalleryApi(baseUrl: 'http://server.test'),
+            camera: FakeCamera(),
+            keepAwake: false,
+            uploadShot: (_) async =>
+                throw ApiException('Too many wrong PINs.', statusCode: 429),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('too many wrong PINs'), findsOneWidget);
+      await tester.tap(find.textContaining('too many wrong PINs'));
+      await tester.pumpAndSettle();
+      expect(find.text('Admin PIN'), findsOneWidget);
     });
   });
 }

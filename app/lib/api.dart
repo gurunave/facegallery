@@ -15,6 +15,10 @@ class ApiException implements Exception {
   /// The server wants the admin PIN, or a different one.
   bool get needsPin => statusCode == 401;
 
+  /// Too many wrong PINs came from this phone's address; the server waits a
+  /// few minutes before it takes any PIN again. Viewing still works.
+  bool get lockedOut => statusCode == 429;
+
   @override
   String toString() => message;
 }
@@ -179,13 +183,13 @@ class GalleryApi {
   // ---- plumbing -----------------------------------------------------------
 
   /// GET with hidden photos included, falling back to what guests see when
-  /// the server wants a PIN the app doesn't have.
+  /// the server wants a PIN the app doesn't have (or is waiting out wrong ones).
   Future<Object?> _getAll(String path) async {
     final sep = path.contains('?') ? '&' : '?';
     try {
       return await _send('GET', '$path${sep}include_hidden=true');
     } on ApiException catch (e) {
-      if (!e.needsPin) rethrow;
+      if (!e.needsPin && !e.lockedOut) rethrow;
       return _send('GET', path);
     }
   }
