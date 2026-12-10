@@ -43,6 +43,16 @@ class PinGuard:
         given = request.headers.get(HEADER)
         if given is None:
             return False
+        return self.check(request, given)
+
+    def check(self, request: Request, given: str) -> bool:
+        """Whether given is the PIN, with the same lockout as the header check.
+
+        Also used for PINs typed into a web page (the guest gallery and the
+        live screen have their own PinGuard each).
+        """
+        if not self.pin:
+            return True
         client = request.client.host if request.client else "?"
         now = time.monotonic()
         with self._lock:

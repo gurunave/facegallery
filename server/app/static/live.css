@@ -278,6 +278,32 @@ body {
 .code-text { margin-top: 0.6vmin !important; color: var(--muted); font-size: clamp(13px, 1.6vmin, 20px); }
 .code-url { margin-top: 0.6vmin !important; color: var(--muted); font-size: clamp(12px, 1.4vmin, 18px); word-break: break-all; }
 
+/* ---- PIN prompt and messages from the admin page ---- */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.live-pin[hidden] { display: none; }
+.live-pin { margin-top: 3vmin; display: grid; gap: 1.6vmin; justify-items: center; cursor: auto; }
+.live-pin input {
+  font: 600 clamp(20px, 3vmin, 36px) "Figtree", sans-serif; text-align: center; letter-spacing: 0.25em;
+  width: 9em; padding: 1.2vmin 2vmin; border-radius: 1.6vmin; border: 1px solid var(--gold);
+  background: rgba(0, 0, 0, 0.25); color: var(--on-backdrop);
+}
+.live-pin button {
+  font: 600 clamp(16px, 2.2vmin, 26px) "Figtree", sans-serif; padding: 1.2vmin 4vmin; border-radius: 999px;
+  border: 0; background: var(--gold); color: var(--pine-deep); cursor: pointer;
+}
+.live-pin p { margin: 0; color: #f3b3ab; min-height: 1.4em; }
+body.asking { cursor: auto; }
+
+/* ---- plain theme: no Christmas decorations ---- */
+body.theme-plain {
+  background: radial-gradient(ellipse 120% 90% at 50% 50%, #1b2420 40%, #0d1210 100%);
+}
+body.theme-plain .snow,
+body.theme-plain .lights,
+body.theme-plain .deco,
+body.theme-plain .theme-kicker,
+body.theme-plain .ribbon { display: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .shot { transition: opacity 300ms linear; transform: none; }
   .waiting-mark, .bulb, .snow::before, .snow::after, .hang, .tree-lights circle { animation: none; }

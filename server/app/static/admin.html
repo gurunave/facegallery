@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Face Gallery · Admin</title>
+  <meta name="theme-color" content="#EDF1EF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141B18" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="/static/fonts/Literata.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/Figtree.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+  <!-- sign in -->
+  <main class="signin" id="signin" hidden>
+    <form class="card signin-card" id="signin-form">
+      <h1>Face Gallery admin</h1>
+      <p class="muted">Enter the admin PIN set on the server.</p>
+      <label class="field">
+        <span>Admin PIN</span>
+        <input type="password" id="signin-pin" inputmode="numeric" autocomplete="current-password" required>
+      </label>
+      <p class="error" id="signin-error" role="alert"></p>
+      <button class="button" type="submit">Sign in</button>
+    </form>
+  </main>
+
+  <!-- the admin app -->
+  <div class="app" id="app" hidden>
+    <header class="top">
+      <div class="brand">
+        <h1>Face Gallery <span>admin</span></h1>
+        <p class="muted" id="top-event"></p>
+      </div>
+      <nav class="tabs" aria-label="Sections" id="tabs">
+        <button type="button" data-tab="overview" aria-current="page">Overview</button>
+        <button type="button" data-tab="photos">Photos <span class="count" id="pending-count" hidden></span></button>
+        <button type="button" data-tab="access">Gallery access</button>
+        <button type="button" data-tab="live">Live screen</button>
+        <button type="button" data-tab="events">Events</button>
+        <button type="button" data-tab="people">People</button>
+      </nav>
+      <button type="button" class="text-button" id="signout">Sign out</button>
+    </header>
+
+    <p class="banner" id="no-pin-banner" hidden>
+      The server has no admin PIN, so anyone on the network can open this page and change these settings.
+      Set <code>ADMIN_PIN</code> when starting the server to protect it.
+    </p>
+
+    <!-- overview -->
+    <section class="panel" data-panel="overview">
+      <div class="stats" id="stats"></div>
+      <div class="two">
+        <div class="card">
+          <h2>Right now</h2>
+          <dl class="status" id="status"></dl>
+        </div>
+        <div class="card">
+          <h2>Links</h2>
+          <ul class="links">
+            <li><a href="/" target="_blank" rel="noopener">Guest gallery</a></li>
+            <li><a href="/live" target="_blank" rel="noopener">Live screen</a></li>
+            <li><a href="/gallery-qr.svg" target="_blank" rel="noopener">Gallery QR code</a></li>
+            <li><a id="zip-all" href="/photos.zip?include_hidden=true">Download current event (ZIP)</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="card danger">
+        <h2>Delete everything</h2>
+        <p class="muted">Deletes every event, photo and person on the server. This can't be undone.</p>
+        <form class="inline" id="wipe-form">
+          <label class="field grow">
+            <span>Type <strong>everything</strong> to confirm</span>
+            <input type="text" id="wipe-confirm" autocomplete="off">
+          </label>
+          <button class="button button-danger" type="submit">Delete everything</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- photos -->
+    <section class="panel" data-panel="photos" hidden>
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="Show" id="photo-filter">
+          <button type="button" data-status="" aria-pressed="true">All</button>
+          <button type="button" data-status="pending" aria-pressed="false">Waiting for approval</button>
+          <button type="button" data-status="hidden" aria-pressed="false">Hidden</button>
+          <button type="button" data-status="starred" aria-pressed="false">Starred</button>
+        </div>
+        <label class="field compact">
+          <span>Event</span>
+          <select id="photo-event"></select>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="approval-toggle">
+          <span>Approve new photos before guests see them</span>
+        </label>
+      </div>
+      <div class="bulkbar" id="bulkbar" hidden>
+        <span id="bulk-count"></span>
+        <button type="button" class="button button-small" data-bulk="approve">Approve</button>
+        <button type="button" class="button button-small button-ghost" data-bulk="show">Show</button>
+        <button type="button" class="button button-small button-ghost" data-bulk="hide">Hide</button>
+        <button type="button" class="button button-small button-ghost" data-bulk="star">Star</button>
+        <button type="button" class="button button-small button-ghost" data-bulk="unstar">Unstar</button>
+        <button type="button" class="button button-small button-danger" data-bulk="delete">Delete</button>
+        <button type="button" class="text-button" id="bulk-clear">Clear selection</button>
+      </div>
+      <p class="muted" id="photo-summary"></p>
+      <ul class="photo-grid" id="photo-grid"></ul>
+      <div class="more"><button type="button" class="button button-ghost" id="photo-more" hidden>Load more</button></div>
+    </section>
+
+    <!-- gallery access -->
+    <section class="panel" data-panel="access" hidden>
+      <form class="card form" id="access-form">
+        <h2>Guest gallery</h2>
+        <label class="switch">
+          <input type="checkbox" name="gallery_open">
+          <span>Gallery is open</span>
+        </label>
+        <label class="field">
+          <span>Message when closed</span>
+          <textarea name="closed_message" rows="2" maxlength="300"></textarea>
+        </label>
+        <label class="field">
+          <span>Guest PIN</span>
+          <input type="text" name="gallery_pin" maxlength="32" autocomplete="off" placeholder="No PIN">
+          <small>Guests type this once on their phone. Leave empty for an open gallery. Changing it signs every guest out.</small>
+        </label>
+        <div class="field">
+          <span>Link stops working at</span>
+          <div class="inline">
+            <input type="datetime-local" name="gallery_expires_at">
+            <button type="button" class="text-button" id="clear-expiry">Never expires</button>
+          </div>
+          <small id="expiry-note">After this time the gallery and its QR code show an "expired" message.</small>
+        </div>
+        <label class="switch">
+          <input type="checkbox" name="downloads_enabled">
+          <span>Guests can download photos (single photos and ZIP)</span>
+        </label>
+        <div class="form-actions">
+          <button class="button" type="submit">Save</button>
+          <span class="saved" aria-live="polite"></span>
+        </div>
+      </form>
+      <div class="card qr-card">
+        <h2>Gallery QR code</h2>
+        <img src="/gallery-qr.svg" alt="QR code for the gallery" width="180" height="180" id="access-qr">
+        <p class="muted"><a href="/gallery-qr.svg" target="_blank" rel="noopener" id="access-qr-link">Open to print</a></p>
+      </div>
+    </section>
+
+    <!-- live screen -->
+    <section class="panel" data-panel="live" hidden>
+      <form class="card form" id="live-form">
+        <h2>Live screen</h2>
+        <label class="switch">
+          <input type="checkbox" name="live_enabled">
+          <span>Live screen is on</span>
+        </label>
+        <label class="field">
+          <span>Live screen PIN</span>
+          <input type="text" name="live_pin" maxlength="32" autocomplete="off" placeholder="No PIN">
+          <small>Typed once on the screen's browser. With a PIN, the live screen keeps working while the gallery is closed or locked.</small>
+        </label>
+        <label class="field">
+          <span>Seconds per photo</span>
+          <input type="number" name="live_interval" min="3" max="120" step="1">
+        </label>
+        <label class="switch">
+          <input type="checkbox" name="live_starred_only">
+          <span>Show only starred photos</span>
+        </label>
+        <label class="field">
+          <span>Theme</span>
+          <select name="live_theme">
+            <option value="christmas">Christmas</option>
+            <option value="plain">Plain</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Title</span>
+          <input type="text" name="live_title" maxlength="120" placeholder="Attitude of Gratitude">
+        </label>
+        <label class="field">
+          <span>Message</span>
+          <input type="text" name="live_message" maxlength="200" placeholder="Rotating thank-you lines">
+          <small>Leave empty to keep the theme's rotating lines.</small>
+        </label>
+        <div class="form-actions">
+          <button class="button" type="submit">Save</button>
+          <a class="text-button" href="/live" target="_blank" rel="noopener">Open live screen</a>
+          <span class="saved" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- events -->
+    <section class="panel" data-panel="events" hidden>
+      <form class="card inline" id="event-form">
+        <label class="field grow">
+          <span>New event</span>
+          <input type="text" id="event-name" maxlength="120" placeholder="e.g. Office Christmas party" required>
+        </label>
+        <button class="button" type="submit">Create and make active</button>
+      </form>
+      <ul class="rows" id="event-list"></ul>
+    </section>
+
+    <!-- people -->
+    <section class="panel" data-panel="people" hidden>
+      <div class="toolbar">
+        <label class="field compact">
+          <span>Event</span>
+          <select id="people-event"></select>
+        </label>
+        <div class="merge" id="merge-bar" hidden>
+          <span id="merge-text"></span>
+          <label class="field compact">
+            <span>Keep</span>
+            <select id="merge-into"></select>
+          </label>
+          <button type="button" class="button button-small" id="merge-go">Merge</button>
+          <button type="button" class="text-button" id="merge-clear">Clear</button>
+        </div>
+      </div>
+      <p class="muted">Tick two or more people who are the same person to merge them.</p>
+      <ul class="people-grid" id="people-grid"></ul>
+    </section>
+  </div>
+
+  <dialog class="confirm" id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="form-actions">
+        <button class="button button-ghost" value="cancel">Cancel</button>
+        <button class="button button-danger" value="ok" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/admin.js" defer></script>
+</body>
+</html>

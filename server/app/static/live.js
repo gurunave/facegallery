@@ -4,7 +4,7 @@
 
 const RECENT = 30;
 const POLL_MS = 4000;
-const SHOW_MS = 7000; // each photo in the rotation
+let SHOW_MS = 7000; // each photo in the rotation (set from the admin page)
 const FRESH_MS = 10000; // a photo just taken stays up longer
 
 const imgs = [document.getElementById("shot-a"), document.getElementById("shot-b")];
@@ -12,6 +12,16 @@ const waiting = document.getElementById("waiting");
 const tag = document.getElementById("tag");
 const eventEl = document.getElementById("event");
 document.getElementById("url").textContent = location.host;
+const waitingTitle = document.getElementById("waiting-title");
+const pinForm = document.getElementById("live-pin");
+const pinInput = document.getElementById("live-pin-input");
+const pinError = document.getElementById("live-pin-error");
+const titleEl = document.getElementById("theme-title");
+const DEFAULT_TITLE = titleEl.innerHTML;
+const WAITING_TEXT = waitingTitle.textContent;
+
+// Settings from the admin page; refreshed every poll.
+let live = { status: "open", interval: 7, starred_only: false, theme: "christmas", title: "", message: "" };
 
 let recent = []; // newest first
 let newestSeen = 0;
@@ -21,6 +31,46 @@ let front = 0;
 let index = -1;
 let timer = null;
 
+async function loadConfig() {
+  live = await getJson("/live/config");
+  SHOW_MS = live.interval * 1000;
+  document.body.classList.toggle("theme-plain", live.theme === "plain");
+  if (live.title) titleEl.textContent = live.title;
+  else if (titleEl.textContent !== DEFAULT_TITLE) titleEl.innerHTML = DEFAULT_TITLE;
+  if (live.message) {
+    thanksEl.textContent = live.message;
+    thanksEl.classList.remove("fade");
+  }
+  const blocked = live.status !== "open";
+  const asking = live.status === "pin";
+  document.body.classList.toggle("asking", asking);
+  pinForm.hidden = !asking;
+  waitingTitle.textContent = {
+    off: "The live screen is off",
+    closed: "The gallery is closed for now",
+    pin: "Enter the PIN to start the live screen",
+  }[live.status] || WAITING_TEXT;
+  if (asking && document.activeElement !== pinInput) pinInput.focus();
+  return !blocked;
+}
+
+pinForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  pinError.textContent = "";
+  const res = await fetch("/access", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: pinInput.value, scope: live.pin_scope || "live" }),
+  }).catch(() => null);
+  if (!res || !res.ok) {
+    const data = res ? await res.json().catch(() => ({})) : {};
+    pinError.textContent = typeof data.detail === "string" ? data.detail : "Can't reach the server";
+    return;
+  }
+  pinInput.value = "";
+  poll();
+});
+
 async function getJson(url) {
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
@@ -29,7 +79,14 @@ async function getJson(url) {
 
 async function poll() {
   try {
-    const [event, photos] = await Promise.all([getJson("/event"), getJson(`/photos?limit=${RECENT}`)]);
+    if (!(await loadConfig())) {
+      recent = [];
+      waiting.hidden = false;
+      hideAll();
+      return;
+    }
+    const filter = live.starred_only ? "&status=starred" : "";
+    const [event, photos] = await Promise.all([getJson("/event"), getJson(`/photos?limit=${RECENT}${filter}`)]);
     eventEl.textContent = event.name === "My event" ? "Face Gallery" : event.name;
     document.title = `${eventEl.textContent} · Live`;
     const firstLoad = newestSeen === 0 && !recent.length;
@@ -42,6 +99,7 @@ async function poll() {
     recent = photos;
     fresh = fresh.filter((id) => recent.some((p) => p.id === id));
     waiting.hidden = recent.length > 0;
+    waitingTitle.textContent = live.starred_only ? "Starred photos appear here" : WAITING_TEXT;
     if (!recent.length) {
       hideAll();
     } else if (fresh.length || !current || !recent.some((p) => p.id === current)) {
@@ -119,6 +177,7 @@ function hangLights() {
 const thanksEl = document.getElementById("thanks");
 let thanksIndex = 0;
 function nextThanks() {
+  if (live.message) return; // the host set their own line
   thanksEl.classList.add("fade");
   setTimeout(() => {
     thanksIndex = (thanksIndex + 1) % THANKS.length;

@@ -1,0 +1,790 @@
+// Web admin for Face Gallery. Plain script, no build step.
+// Changes send the PIN in the X-Admin-Pin header; images load through a
+// cookie the server sets at sign-in. Names always go in through textContent.
+"use strict";
+
+const PAGE = 60;
+const PIN_KEY = "facegallery.admin.pin";
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  pin: sessionStorage.getItem(PIN_KEY) || "",
+  tab: "overview",
+  config: null,
+  events: [],
+  photos: [],
+  photoTotal: 0,
+  photoStatus: "",
+  photoEvent: null,
+  selectedPhotos: new Set(),
+  people: [],
+  selectedPeople: [],
+  peopleEvent: null,
+};
+
+// ---- talking to the server -------------------------------------------------
+
+class SignedOut extends Error {}
+
+async function api(path, { method = "GET", body, pin = state.pin } = {}) {
+  const headers = {};
+  if (pin) headers["X-Admin-Pin"] = pin;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  if (res.status === 401) throw new SignedOut(await errorText(res));
+  if (!res.ok) throw new Error(await errorText(res));
+  if (res.status === 204) return { body: null, res };
+  return { body: await res.json(), res };
+}
+
+async function errorText(res) {
+  try {
+    const data = await res.json();
+    if (typeof data.detail === "string") return data.detail;
+    if (Array.isArray(data.detail)) return data.detail.map((d) => d.msg).join(". ");
+  } catch {}
+  return `Something went wrong (${res.status})`;
+}
+
+function failed(err) {
+  console.error(err);
+  if (err instanceof SignedOut) {
+    signOut("Your PIN was changed or isn't right. Sign in again.");
+    return;
+  }
+  toast(err.message || "Something went wrong", true);
+}
+
+let toastTimer;
+function toast(text, bad = false) {
+  const el = $("toast");
+  el.textContent = text;
+  el.classList.toggle("bad", bad);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, bad ? 5000 : 2500);
+}
+
+function confirmAction(title, text, okLabel) {
+  const dialog = $("confirm");
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  $("confirm-ok").textContent = okLabel;
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+  });
+}
+
+// ---- sign in / out -----------------------------------------------------------
+
+async function start() {
+  let health;
+  try {
+    health = (await api("/health", { pin: "" })).body;
+  } catch (err) {
+    showSignIn("Can't reach the server.");
+    return;
+  }
+  if (!health.pin_required) state.pin = "";
+  else if (!state.pin) return showSignIn();
+  try {
+    await api("/admin/session", { method: "POST" });
+    await enter();
+    $("no-pin-banner").hidden = health.pin_required;
+  } catch (err) {
+    showSignIn(err instanceof SignedOut ? "" : err.message);
+  }
+}
+
+function showSignIn(message = "") {
+  $("app").hidden = true;
+  $("signin").hidden = false;
+  $("signin-error").textContent = message;
+  $("signin-pin").focus();
+}
+
+$("signin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pin = $("signin-pin").value.trim();
+  try {
+    await api("/admin/session", { method: "POST", pin });
+    state.pin = pin;
+    sessionStorage.setItem(PIN_KEY, pin);
+    $("signin-pin").value = "";
+    await enter();
+  } catch (err) {
+    $("signin-error").textContent = err instanceof SignedOut ? "That PIN isn't right." : err.message;
+  }
+});
+
+async function signOut(message = "") {
+  sessionStorage.removeItem(PIN_KEY);
+  state.pin = "";
+  try { await fetch("/admin/session", { method: "DELETE" }); } catch {}
+  showSignIn(message);
+}
+$("signout").addEventListener("click", () => signOut());
+
+async function enter() {
+  $("signin").hidden = true;
+  $("app").hidden = false;
+  await Promise.all([loadConfig(), loadEvents()]);
+  showTab(location.hash.slice(1) || "overview");
+}
+
+// ---- tabs ----------------------------------------------------------------------
+
+const loaders = {
+  overview: loadOverview,
+  photos: () => loadPhotos(true),
+  access: fillAccess,
+  live: fillLive,
+  events: renderEvents,
+  people: loadPeople,
+};
+
+function showTab(name) {
+  if (!loaders[name]) name = "overview";
+  state.tab = name;
+  history.replaceState(null, "", `#${name}`);
+  for (const b of $("tabs").querySelectorAll("button")) {
+    if (b.dataset.tab === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  for (const p of document.querySelectorAll(".panel")) p.hidden = p.dataset.panel !== name;
+  Promise.resolve(loaders[name]()).catch(failed);
+}
+$("tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) showTab(b.dataset.tab);
+});
+
+// ---- settings --------------------------------------------------------------------
+
+async function loadConfig() {
+  state.config = (await api("/admin/settings")).body;
+  $("approval-toggle").checked = state.config.approval_required;
+}
+
+async function saveConfig(changes, form) {
+  state.config = (await api("/admin/settings", { method: "PUT", body: changes })).body;
+  const saved = form?.querySelector(".saved");
+  if (saved) {
+    saved.textContent = "Saved";
+    setTimeout(() => { saved.textContent = ""; }, 2000);
+  }
+  return state.config;
+}
+
+// ---- overview ------------------------------------------------------------------------
+
+function bytes(n) {
+  if (n == null) return "–";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n < 10 && i ? 1 : 0)} ${units[i]}`;
+}
+
+function when(iso) {
+  if (!iso) return "–";
+  const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  return date.toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+async function loadOverview() {
+  const [{ body: stats }] = await Promise.all([api("/admin/stats"), loadConfig()]);
+  renderPendingCount(stats.pending);
+  const tiles = [
+    ["Photos", stats.photos],
+    ["Waiting for approval", stats.pending, stats.pending > 0],
+    ["Hidden", stats.hidden],
+    ["Starred", stats.starred],
+    ["People", stats.people],
+    ["Events", stats.events],
+    ["Last photo", when(stats.last_upload)],
+    ["Storage used", bytes(stats.data_bytes)],
+    ["Disk free", `${bytes(stats.disk_free_bytes)} of ${bytes(stats.disk_total_bytes)}`],
+  ];
+  $("stats").replaceChildren(
+    ...tiles.map(([label, value, attention]) => {
+      const div = document.createElement("div");
+      div.className = `stat${attention ? " attention" : ""}`;
+      const b = document.createElement("b");
+      b.textContent = value;
+      const span = document.createElement("span");
+      span.textContent = label;
+      div.append(b, span);
+      return div;
+    }),
+  );
+  const c = state.config;
+  const active = state.events.find((e) => e.active);
+  const gallery = !c.gallery_open
+    ? "Closed"
+    : c.gallery_expires_at && new Date(c.gallery_expires_at) <= new Date()
+      ? "Link expired"
+      : c.gallery_pin
+        ? "Open with guest PIN"
+        : "Open to everyone";
+  const rows = [
+    ["Active event", active ? active.name : "–"],
+    ["Gallery", gallery],
+    ["Link expires", c.gallery_expires_at ? when(c.gallery_expires_at) : "Never"],
+    ["Guest downloads", c.downloads_enabled ? "On" : "Off"],
+    ["New photos", c.approval_required ? "Wait for approval" : "Show straight away"],
+    ["Live screen", c.live_enabled ? (c.live_pin ? "On, with PIN" : "On") : "Off"],
+    ["Admin PIN", stats.pin_required ? "Set" : "Not set"],
+  ];
+  $("status").replaceChildren(
+    ...rows.flatMap(([k, v]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      return [dt, dd];
+    }),
+  );
+}
+
+function renderPendingCount(n) {
+  const el = $("pending-count");
+  el.hidden = !n;
+  el.textContent = n;
+}
+
+$("wipe-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("wipe-confirm").value.trim() !== "everything") {
+    toast("Type everything to confirm", true);
+    return;
+  }
+  const ok = await confirmAction(
+    "Delete everything?",
+    "Every event, photo and person will be deleted from the server.",
+    "Delete everything",
+  );
+  if (!ok) return;
+  try {
+    await api("/data?confirm=everything", { method: "DELETE" });
+    $("wipe-confirm").value = "";
+    toast("Everything was deleted");
+    await loadEvents();
+    await loadOverview();
+  } catch (err) { failed(err); }
+});
+
+// ---- events (also feeds the event pickers) ---------------------------------------------
+
+async function loadEvents() {
+  state.events = (await api("/events")).body;
+  const active = state.events.find((e) => e.active);
+  $("top-event").textContent = active ? `Active event: ${active.name}` : "";
+  for (const id of ["photo-event", "people-event"]) {
+    const select = $(id);
+    const keep = select.value;
+    select.replaceChildren(
+      ...state.events.map((e) => {
+        const o = document.createElement("option");
+        o.value = e.id;
+        o.textContent = e.active ? `${e.name} (active)` : e.name;
+        return o;
+      }),
+    );
+    select.value = state.events.some((e) => String(e.id) === keep) ? keep : String(active?.id ?? "");
+  }
+  state.photoEvent = Number($("photo-event").value);
+  state.peopleEvent = Number($("people-event").value);
+  $("zip-all").href = `/photos.zip?include_hidden=true&event=${active?.id ?? ""}`;
+}
+
+function renderEvents() {
+  $("event-list").replaceChildren(
+    ...state.events.map((ev) => {
+      const li = document.createElement("li");
+      li.className = `row${ev.active ? " active" : ""}`;
+
+      const main = document.createElement("div");
+      main.className = "row-main";
+      const name = document.createElement("input");
+      name.type = "text";
+      name.value = ev.name;
+      name.maxLength = 120;
+      name.setAttribute("aria-label", "Event name");
+      name.addEventListener("change", async () => {
+        const value = name.value.trim();
+        if (!value) { name.value = ev.name; return; }
+        try {
+          await api(`/events/${ev.id}`, { method: "PATCH", body: { name: value } });
+          toast("Renamed");
+          await loadEvents();
+        } catch (err) { failed(err); }
+      });
+      const meta = document.createElement("span");
+      meta.className = "row-meta";
+      meta.textContent = `${ev.photo_count} photos · ${ev.person_count} people · started ${when(ev.created_at)}`;
+      main.append(name, meta);
+      li.append(main);
+
+      if (ev.active) {
+        const pill = document.createElement("span");
+        pill.className = "pill";
+        pill.textContent = "Active";
+        li.append(pill);
+      } else {
+        li.append(button("Make active", "button button-small", async () => {
+          await api(`/events/${ev.id}`, { method: "PATCH", body: { active: true } });
+          toast(`New photos now go to ${ev.name}`);
+          await loadEvents();
+          renderEvents();
+        }));
+      }
+      li.append(
+        link("QR code", `/gallery-qr.svg?event=${ev.id}`),
+        link("Gallery", `/?event=${ev.id}`),
+        link("ZIP", `/photos.zip?include_hidden=true&event=${ev.id}`, false),
+        button("Delete", "button button-small button-danger", async () => {
+          const ok = await confirmAction(
+            `Delete ${ev.name}?`,
+            `Its ${ev.photo_count} photos and ${ev.person_count} people will be deleted.`,
+            "Delete event",
+          );
+          if (!ok) return;
+          await api(`/events/${ev.id}`, { method: "DELETE" });
+          toast("Event deleted");
+          await loadEvents();
+          renderEvents();
+        }),
+      );
+      return li;
+    }),
+  );
+}
+
+function button(label, className, action) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  b.textContent = label;
+  b.addEventListener("click", () => Promise.resolve(action()).catch(failed));
+  return b;
+}
+
+function link(label, href, newTab = true) {
+  const a = document.createElement("a");
+  a.className = "text-button";
+  a.textContent = label;
+  a.href = href;
+  if (newTab) {
+    a.target = "_blank";
+    a.rel = "noopener";
+  }
+  return a;
+}
+
+$("event-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("event-name").value.trim();
+  if (!name) return;
+  try {
+    await api("/events", { method: "POST", body: { name } });
+    $("event-name").value = "";
+    toast(`Started ${name}`);
+    await loadEvents();
+    renderEvents();
+  } catch (err) { failed(err); }
+});
+
+// ---- photos ---------------------------------------------------------------------------------
+
+async function loadPhotos(reset) {
+  if (reset) {
+    state.photos = [];
+    state.selectedPhotos.clear();
+    renderBulk();
+  }
+  const params = new URLSearchParams({ limit: PAGE, offset: state.photos.length, include_hidden: "true" });
+  if (state.photoEvent) params.set("event", state.photoEvent);
+  if (state.photoStatus) params.set("status", state.photoStatus);
+  const { body, res } = await api(`/photos?${params}`);
+  state.photoTotal = Number(res.headers.get("X-Total-Count") || 0);
+  state.photos.push(...body);
+  renderPhotos(reset);
+  api("/admin/stats").then(({ body: s }) => renderPendingCount(s.pending)).catch(() => {});
+}
+
+function renderPhotos(reset) {
+  const grid = $("photo-grid");
+  if (reset) grid.replaceChildren();
+  const have = new Set([...grid.children].map((li) => Number(li.dataset.id)));
+  grid.append(...state.photos.filter((p) => !have.has(p.id)).map(photoTile));
+  const label = { "": "", pending: " waiting for approval", hidden: " hidden", starred: " starred" }[state.photoStatus];
+  $("photo-summary").textContent = state.photoTotal
+    ? `${state.photoTotal} photo${state.photoTotal === 1 ? "" : "s"}${label}`
+    : `No photos${label} in this event`;
+  $("photo-more").hidden = state.photos.length >= state.photoTotal;
+}
+
+function photoTile(photo) {
+  const li = document.createElement("li");
+  li.className = "photo";
+  li.dataset.id = photo.id;
+  li.classList.toggle("dim", photo.hidden);
+  li.classList.toggle("selected", state.selectedPhotos.has(photo.id));
+
+  const pic = document.createElement("div");
+  pic.className = "photo-pic";
+  const a = document.createElement("a");
+  a.href = photo.url;
+  a.target = "_blank";
+  a.rel = "noopener";
+  const img = document.createElement("img");
+  img.loading = "lazy";
+  img.alt = `Photo ${photo.id}`;
+  img.src = `/photos/${photo.id}/preview`;
+  a.append(img);
+  const pick = document.createElement("input");
+  pick.type = "checkbox";
+  pick.className = "photo-pick";
+  pick.checked = state.selectedPhotos.has(photo.id);
+  pick.setAttribute("aria-label", `Select photo ${photo.id}`);
+  pick.addEventListener("change", () => {
+    if (pick.checked) state.selectedPhotos.add(photo.id);
+    else state.selectedPhotos.delete(photo.id);
+    li.classList.toggle("selected", pick.checked);
+    renderBulk();
+  });
+  const badges = document.createElement("div");
+  badges.className = "badges";
+  if (photo.pending) badges.append(badge("Waiting", "pending"));
+  else if (photo.hidden) badges.append(badge("Hidden", ""));
+  if (photo.starred) badges.append(badge("★", "star"));
+  pic.append(a, pick, badges);
+
+  const actions = document.createElement("div");
+  actions.className = "photo-actions";
+  if (photo.pending) {
+    actions.append(button("Approve", "", () => patchPhoto(photo, { hidden: false })));
+  } else {
+    actions.append(button(photo.hidden ? "Show" : "Hide", "", () => patchPhoto(photo, { hidden: !photo.hidden })));
+  }
+  actions.append(
+    button(photo.starred ? "Unstar" : "Star", "", () => patchPhoto(photo, { starred: !photo.starred })),
+    button("Delete", "delete", async () => {
+      if (!(await confirmAction("Delete this photo?", "It will be removed from the server.", "Delete"))) return;
+      await api(`/photos/${photo.id}`, { method: "DELETE" });
+      dropPhotos([photo.id]);
+    }),
+  );
+  li.append(pic, actions);
+  return li;
+}
+
+function badge(text, kind) {
+  const s = document.createElement("span");
+  s.className = `badge ${kind}`;
+  s.textContent = text;
+  return s;
+}
+
+async function patchPhoto(photo, changes) {
+  const { body } = await api(`/photos/${photo.id}`, { method: "PATCH", body: changes });
+  const i = state.photos.findIndex((p) => p.id === photo.id);
+  if (!stillMatches(body)) {
+    dropPhotos([photo.id]);
+    return;
+  }
+  state.photos[i] = body;
+  const old = $("photo-grid").querySelector(`li[data-id="${photo.id}"]`);
+  old?.replaceWith(photoTile(body));
+}
+
+function stillMatches(p) {
+  if (state.photoStatus === "pending") return p.pending;
+  if (state.photoStatus === "hidden") return p.hidden && !p.pending;
+  if (state.photoStatus === "starred") return p.starred;
+  return true;
+}
+
+function dropPhotos(ids) {
+  const set = new Set(ids);
+  state.photos = state.photos.filter((p) => !set.has(p.id));
+  state.photoTotal = Math.max(0, state.photoTotal - ids.length);
+  for (const id of ids) {
+    state.selectedPhotos.delete(id);
+    $("photo-grid").querySelector(`li[data-id="${id}"]`)?.remove();
+  }
+  renderBulk();
+  renderPhotos(false);
+}
+
+function renderBulk() {
+  const n = state.selectedPhotos.size;
+  $("bulkbar").hidden = n === 0;
+  $("bulk-count").textContent = `${n} selected`;
+}
+
+$("bulkbar").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-bulk]");
+  if (!b) return;
+  const action = b.dataset.bulk;
+  const ids = [...state.selectedPhotos];
+  if (action === "delete") {
+    const ok = await confirmAction(
+      `Delete ${ids.length} photo${ids.length === 1 ? "" : "s"}?`,
+      "They will be removed from the server.",
+      "Delete",
+    );
+    if (!ok) return;
+  }
+  try {
+    await api("/photos/bulk", { method: "POST", body: { ids, action } });
+    toast("Done");
+    await loadPhotos(true);
+  } catch (err) { failed(err); }
+});
+$("bulk-clear").addEventListener("click", () => {
+  state.selectedPhotos.clear();
+  for (const el of document.querySelectorAll(".photo-pick")) el.checked = false;
+  for (const el of document.querySelectorAll(".photo.selected")) el.classList.remove("selected");
+  renderBulk();
+});
+
+$("photo-filter").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-status]");
+  if (!b) return;
+  state.photoStatus = b.dataset.status;
+  for (const x of $("photo-filter").querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b));
+  loadPhotos(true).catch(failed);
+});
+$("photo-event").addEventListener("change", () => {
+  state.photoEvent = Number($("photo-event").value);
+  loadPhotos(true).catch(failed);
+});
+$("photo-more").addEventListener("click", () => loadPhotos(false).catch(failed));
+$("approval-toggle").addEventListener("change", async (e) => {
+  try {
+    await saveConfig({ approval_required: e.target.checked });
+    toast(e.target.checked ? "New photos now wait for your approval" : "New photos show straight away");
+  } catch (err) {
+    e.target.checked = !e.target.checked;
+    failed(err);
+  }
+});
+
+// ---- gallery access ----------------------------------------------------------------------------
+
+function localInput(iso) {
+  if (!iso) return "";
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function fillAccess() {
+  await loadConfig();
+  const f = $("access-form").elements;
+  const c = state.config;
+  f.gallery_open.checked = c.gallery_open;
+  f.closed_message.value = c.closed_message;
+  f.gallery_pin.value = c.gallery_pin;
+  f.gallery_expires_at.value = localInput(c.gallery_expires_at);
+  f.downloads_enabled.checked = c.downloads_enabled;
+  renderExpiryNote();
+}
+
+function renderExpiryNote() {
+  const value = $("access-form").elements.gallery_expires_at.value;
+  const past = value && new Date(value) <= new Date();
+  $("expiry-note").textContent = past
+    ? "This time has passed, so guests see an \"expired\" message now."
+    : "After this time the gallery and its QR code show an \"expired\" message.";
+}
+$("access-form").elements.gallery_expires_at.addEventListener("input", renderExpiryNote);
+$("clear-expiry").addEventListener("click", () => {
+  $("access-form").elements.gallery_expires_at.value = "";
+  renderExpiryNote();
+});
+
+$("access-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  const expiry = f.gallery_expires_at.value;
+  const changes = {
+    gallery_open: f.gallery_open.checked,
+    closed_message: f.closed_message.value,
+    gallery_pin: f.gallery_pin.value,
+    downloads_enabled: f.downloads_enabled.checked,
+  };
+  if (expiry) changes.gallery_expires_at = new Date(expiry).toISOString();
+  else changes.clear_expiry = true;
+  try { await saveConfig(changes, e.target); } catch (err) { failed(err); }
+});
+
+// ---- live screen -------------------------------------------------------------------------------------
+
+async function fillLive() {
+  await loadConfig();
+  const f = $("live-form").elements;
+  const c = state.config;
+  f.live_enabled.checked = c.live_enabled;
+  f.live_pin.value = c.live_pin;
+  f.live_interval.value = c.live_interval;
+  f.live_starred_only.checked = c.live_starred_only;
+  f.live_theme.value = c.live_theme;
+  f.live_title.value = c.live_title;
+  f.live_message.value = c.live_message;
+}
+
+$("live-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  try {
+    await saveConfig(
+      {
+        live_enabled: f.live_enabled.checked,
+        live_pin: f.live_pin.value,
+        live_interval: Number(f.live_interval.value) || 7,
+        live_starred_only: f.live_starred_only.checked,
+        live_theme: f.live_theme.value,
+        live_title: f.live_title.value,
+        live_message: f.live_message.value,
+      },
+      e.target,
+    );
+  } catch (err) { failed(err); }
+});
+
+// ---- people ---------------------------------------------------------------------------------------------
+
+async function loadPeople() {
+  const params = new URLSearchParams({ include_hidden: "true" });
+  if (state.peopleEvent) params.set("event", state.peopleEvent);
+  state.people = (await api(`/persons?${params}`)).body;
+  state.selectedPeople = state.selectedPeople.filter((id) => state.people.some((p) => p.id === id));
+  renderPeople();
+}
+
+function personLabel(p) {
+  return p.name || `Person ${p.id}`;
+}
+
+function renderPeople() {
+  const grid = $("people-grid");
+  if (!state.people.length) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "No people in this event yet.";
+    grid.replaceChildren(li);
+  } else {
+    grid.replaceChildren(...state.people.map(personCard));
+  }
+  renderMerge();
+}
+
+function personCard(p) {
+  const li = document.createElement("li");
+  li.className = `person${state.selectedPeople.includes(p.id) ? " selected" : ""}`;
+  const img = document.createElement("img");
+  img.src = p.cover_url;
+  img.alt = "";
+  img.loading = "lazy";
+  const pick = document.createElement("input");
+  pick.type = "checkbox";
+  pick.className = "person-pick";
+  pick.checked = state.selectedPeople.includes(p.id);
+  pick.setAttribute("aria-label", `Select ${personLabel(p)} to merge`);
+  pick.addEventListener("change", () => {
+    state.selectedPeople = pick.checked
+      ? [...state.selectedPeople, p.id]
+      : state.selectedPeople.filter((id) => id !== p.id);
+    li.classList.toggle("selected", pick.checked);
+    renderMerge();
+  });
+  const name = document.createElement("input");
+  name.type = "text";
+  name.value = p.name || "";
+  name.placeholder = "Add a name";
+  name.maxLength = 80;
+  name.setAttribute("aria-label", `Name for person ${p.id}`);
+  name.addEventListener("change", async () => {
+    try {
+      await api(`/persons/${p.id}`, { method: "PATCH", body: { name: name.value.trim() || null } });
+      p.name = name.value.trim() || null;
+      toast("Saved");
+      renderMerge();
+    } catch (err) { failed(err); }
+  });
+  const meta = document.createElement("p");
+  meta.className = "row-meta";
+  meta.textContent = `${p.photo_count} photo${p.photo_count === 1 ? "" : "s"}`;
+  const actions = document.createElement("div");
+  actions.className = "person-actions";
+  actions.append(
+    link("ZIP", `/photos.zip?include_hidden=true&event=${state.peopleEvent}&person=${p.id}`, false),
+    link("Gallery", `/?event=${state.peopleEvent}&person=${p.id}`),
+    button("Delete", "text-button", async () => {
+      const ok = await confirmAction(
+        `Delete ${personLabel(p)}?`,
+        `All ${p.photo_count} photos they're in are deleted too, including group photos.`,
+        "Delete person and photos",
+      );
+      if (!ok) return;
+      await api(`/persons/${p.id}`, { method: "DELETE" });
+      toast("Deleted");
+      await loadPeople();
+    }),
+  );
+  li.append(img, pick, name, meta, actions);
+  return li;
+}
+
+function renderMerge() {
+  const chosen = state.selectedPeople.map((id) => state.people.find((p) => p.id === id)).filter(Boolean);
+  $("merge-bar").hidden = chosen.length < 2;
+  if (chosen.length < 2) return;
+  $("merge-text").textContent = `Merge ${chosen.length} people into one`;
+  const select = $("merge-into");
+  const keep = select.value;
+  select.replaceChildren(
+    ...chosen.map((p) => {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = personLabel(p);
+      return o;
+    }),
+  );
+  if (chosen.some((p) => String(p.id) === keep)) select.value = keep;
+}
+
+$("merge-go").addEventListener("click", async () => {
+  const into = Number($("merge-into").value);
+  const others = state.selectedPeople.filter((id) => id !== into);
+  try {
+    for (const id of others) {
+      await api(`/persons/${id}/merge`, { method: "POST", body: { into } });
+    }
+    state.selectedPeople = [];
+    toast("Merged");
+    await loadPeople();
+  } catch (err) { failed(err); }
+});
+$("merge-clear").addEventListener("click", () => {
+  state.selectedPeople = [];
+  renderPeople();
+});
+$("people-event").addEventListener("change", () => {
+  state.peopleEvent = Number($("people-event").value);
+  state.selectedPeople = [];
+  loadPeople().catch(failed);
+});
+
+start();

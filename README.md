@@ -71,6 +71,26 @@ ADMIN_PIN=choose-something uvicorn app.main:create_app --factory --host 0.0.0.0 
 
 On Windows PowerShell: `$env:ADMIN_PIN="choose-something"` before starting the server.
 
+### Web admin page
+
+Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. From there:
+
+- **Photos**: hide, show, star or delete photos, one at a time or many at once. Turn on
+  "Approve new photos" and booth photos wait, hidden, until you approve them.
+- **Gallery access**: close the gallery with a "back soon" message, lock it with a guest
+  PIN (typed once per phone), set a time when the link stops working, and turn guest
+  downloads on or off.
+- **Live screen**: turn it on or off, give it its own PIN, set seconds per photo, show only
+  starred photos, switch between the Christmas and plain themes, and set the title and message.
+  With a live screen PIN, the screen keeps working while the gallery is closed or locked.
+- **Events**: start, rename, switch and delete events, with a QR code, gallery link and ZIP per event.
+- **People**: rename, merge, delete, and download a person's photos as a ZIP.
+- **Overview**: photo, people and storage counts, and "delete everything".
+
+Starred photos also show under "★ Highlights" in the guest gallery. The app keeps working
+with its PIN whatever the gallery settings are. Without `ADMIN_PIN`, a closed or locked
+gallery also blocks the app's photo lists, and anyone on the network can open the admin page.
+
 ### Events
 
 Each event keeps its own photos and people (the same face at two events is two people).
@@ -99,13 +119,19 @@ Data from before events existed moves into an event called "My event".
 | `GET` | `/` · `/live` | The guest gallery, and the live screen |
 | `GET` | `/gallery-qr.svg` | QR code for the gallery at the address the request came to |
 | `GET` | `/health` | `{"status": "ok", "pin_required": …}` |
-| `GET` | `/admin` | 204 when the `X-Admin-Pin` header is right, else 401 |
+| `GET` | `/admin` | 204 when the `X-Admin-Pin` header is right, else 401. A browser without the header gets the admin page |
+| `POST` 🔒 · `DELETE` | `/admin/session` | Sign the admin page in (a cookie that lets it load hidden images) · out |
+| `GET` · `PUT` 🔒 | `/admin/settings` | Gallery, live screen and approval settings · change some of them |
+| `GET` 🔒 | `/admin/stats` | Counts, last upload and disk space |
+| `GET` · `POST` | `/access` | What this visitor may see (`gallery`: open, pin, closed or expired) · enter a PIN: `{"pin": "…", "scope": "gallery"}` or `"live"` |
+| `GET` | `/live/config` | The live screen's settings and whether it needs a PIN |
+| `POST` 🔒 | `/photos/bulk` | `{"ids": [1, 2], "action": "hide"}`; actions: hide, show, approve, star, unstar, delete |
 | `POST` 🔒 | `/photos` | Upload a photo (multipart field `file`); returns the faces and who they were filed under |
-| `GET` | `/photos` | Photos, newest first (`limit`, `offset`). Repeat `person=` to get only photos with all those people. The total is in the `X-Total-Count` header |
+| `GET` | `/photos` | Photos, newest first (`limit`, `offset`, `status=starred`; `pending` or `hidden` 🔒). Repeat `person=` to get only photos with all those people. The total is in the `X-Total-Count` header |
 | `GET` | `/photos.zip` | The same photos (with `person=`) as one zip file |
 | `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image (`?download=true` to save it as a file) |
 | `GET` | `/photos/{id}/preview` | A copy at most 720 px, for grids |
-| `PATCH` 🔒 | `/photos/{id}` | Hide from guests or show again: `{"hidden": true}` |
+| `PATCH` 🔒 | `/photos/{id}` | Hide from guests or show (approve) again: `{"hidden": true}`; star: `{"starred": true}` |
 | `DELETE` 🔒 | `/photos/{id}` | Delete a photo; people left with no photos are removed |
 | `POST` | `/search` | Who is in this selfie (multipart `file`)? `{"person_id": 3, "faces_found": 1}`; nothing is stored |
 | `GET` | `/persons` | Everyone found, most photographed first |
@@ -115,7 +141,7 @@ Data from before events existed moves into an event called "My event".
 | `DELETE` 🔒 | `/persons/{id}` | Delete a person and every photo they are in, group photos included |
 | `GET` | `/faces/{id}/thumb` | Square face thumbnail |
 | `PATCH` 🔒 | `/faces/{id}` | Fix who a face is: `{"person_id": 7}`, or `null` for someone new |
-| `GET` | `/event` | The current event's id and name |
+| `GET` | `/event` | The current event's id and name (`?id=` for another) |
 | `GET` · `POST` 🔒 | `/events` | All events with counts · start a new one (it becomes current): `{"name": "Wedding"}` |
 | `PATCH` 🔒 | `/events/{id}` | Rename or make current: `{"name": "…", "active": true}` |
 | `DELETE` 🔒 | `/events/{id}` | Delete an event with all its photos and people |

@@ -1,4 +1,7 @@
 """SQLite metadata plus image files on disk."""
+import json
+import secrets
+import shutil
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -111,6 +114,10 @@ class Store:
             self.db.execute("ALTER TABLE photos ADD COLUMN event_id INTEGER REFERENCES events(id)")
         if "hidden" not in columns("photos"):
             self.db.execute("ALTER TABLE photos ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+        if "pending" not in columns("photos"):
+            self.db.execute("ALTER TABLE photos ADD COLUMN pending INTEGER NOT NULL DEFAULT 0")
+        if "starred" not in columns("photos"):
+            self.db.execute("ALTER TABLE photos ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
         if "event_id" not in columns("persons"):
             self.db.execute("ALTER TABLE persons ADD COLUMN event_id INTEGER REFERENCES events(id)")
         with self.lock:
@@ -131,6 +138,52 @@ class Store:
             (table, new_id + 1),
         )
         return new_id
+
+    # ---- settings changed from the admin page ----------------------------
+    def _setting(self, key: str) -> str | None:
+        row = self.db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def _put_setting(self, key: str, value: str) -> None:
+        self.db.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        self.db.commit()
+
+    def get_config(self) -> dict:
+        raw = self._setting("admin_config")
+        return json.loads(raw) if raw else {}
+
+    def set_config(self, config: dict) -> None:
+        self._put_setting("admin_config", json.dumps(config))
+
+    def secret(self) -> bytes:
+        """A random key made once per server, for signing access cookies."""
+        with self.lock:
+            value = self._setting("secret")
+            if value is None:
+                value = secrets.token_hex(32)
+                self._put_setting("secret", value)
+            return bytes.fromhex(value)
+
+    def stats(self) -> dict:
+        one = lambda sql: self.db.execute(sql).fetchone()[0]
+        size = sum(f.stat().st_size for f in self.data_dir.rglob("*") if f.is_file())
+        disk = shutil.disk_usage(self.data_dir)
+        return {
+            "photos": one("SELECT COUNT(*) FROM photos"),
+            "hidden": one("SELECT COUNT(*) FROM photos WHERE hidden = 1 AND pending = 0"),
+            "pending": one("SELECT COUNT(*) FROM photos WHERE pending = 1"),
+            "starred": one("SELECT COUNT(*) FROM photos WHERE starred = 1"),
+            "people": one("SELECT COUNT(DISTINCT person_id) FROM faces"),
+            "events": one("SELECT COUNT(*) FROM events"),
+            "last_upload": one("SELECT MAX(created_at) FROM photos"),
+            "data_bytes": size,
+            "disk_free_bytes": disk.free,
+            "disk_total_bytes": disk.total,
+        }
 
     # ---- events --------------------------------------------------------
     def active_event_id(self) -> int:
@@ -346,13 +399,20 @@ class Store:
 
     # ---- photos --------------------------------------------------------
     def add_photo(
-        self, filename: str, original_name: str | None, width: int, height: int, event_id: int
+        self,
+        filename: str,
+        original_name: str | None,
+        width: int,
+        height: int,
+        event_id: int,
+        pending: bool = False,
     ) -> int:
+        """A pending photo waits, hidden, until an admin approves it."""
         photo_id = self._next_id("photos")
         self.db.execute(
-            "INSERT INTO photos (id, event_id, filename, original_name, width, height, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (photo_id, event_id, filename, original_name, width, height, _now()),
+            "INSERT INTO photos (id, event_id, filename, original_name, width, height, created_at, hidden, pending)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (photo_id, event_id, filename, original_name, width, height, _now(), int(pending), int(pending)),
         )
         return photo_id
 
@@ -369,7 +429,12 @@ class Store:
         return self.db.execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
 
     def set_hidden(self, photo_id: int, hidden: bool) -> None:
-        self.db.execute("UPDATE photos SET hidden = ? WHERE id = ?", (int(hidden), photo_id))
+        """Hiding or showing a photo also settles it, if it was waiting for approval."""
+        self.db.execute("UPDATE photos SET hidden = ?, pending = 0 WHERE id = ?", (int(hidden), photo_id))
+        self.db.commit()
+
+    def set_starred(self, photo_id: int, starred: bool) -> None:
+        self.db.execute("UPDATE photos SET starred = ? WHERE id = ?", (int(starred), photo_id))
         self.db.commit()
 
     def list_photos(
@@ -379,24 +444,38 @@ class Store:
         person_ids: list[int] | None = None,
         event_id: int | None = None,
         include_hidden: bool = False,
+        status: str | None = None,
     ) -> list[sqlite3.Row]:
-        """Newest first. With person_ids, only photos that include every one of those people."""
-        where, params = self._photo_filter(person_ids, event_id, include_hidden)
+        """Newest first. With person_ids, only photos that include every one of those people.
+
+        status narrows further: "starred", "pending" or "hidden" (hidden by an admin, not pending).
+        """
+        where, params = self._photo_filter(person_ids, event_id, include_hidden, status)
         return self.db.execute(
             f"SELECT p.* FROM photos p {where} ORDER BY p.id DESC LIMIT ? OFFSET ?", (*params, limit, offset)
         ).fetchall()
 
     def count_photos(
-        self, person_ids: list[int] | None = None, event_id: int | None = None, include_hidden: bool = False
+        self,
+        person_ids: list[int] | None = None,
+        event_id: int | None = None,
+        include_hidden: bool = False,
+        status: str | None = None,
     ) -> int:
-        where, params = self._photo_filter(person_ids, event_id, include_hidden)
+        where, params = self._photo_filter(person_ids, event_id, include_hidden, status)
         return self.db.execute(f"SELECT COUNT(*) FROM photos p {where}", params).fetchone()[0]
 
     @staticmethod
     def _photo_filter(
-        person_ids: list[int] | None, event_id: int | None, include_hidden: bool
+        person_ids: list[int] | None, event_id: int | None, include_hidden: bool, status: str | None = None
     ) -> tuple[str, tuple]:
         conds, params = [], []
+        if status == "starred":
+            conds.append("p.starred = 1")
+        elif status == "pending":
+            conds.append("p.pending = 1")
+        elif status == "hidden":
+            conds.append("p.hidden = 1 AND p.pending = 0")
         if event_id is not None:
             conds.append("p.event_id = ?")
             params.append(event_id)

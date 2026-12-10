@@ -303,3 +303,18 @@ main { max-width: 1200px; margin: 0 auto; padding: 6px var(--gutter) 64px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- gate: PIN, closed or expired ---- */
+.gate {
+  min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 10px;
+  padding: 24px var(--gutter); text-align: center;
+}
+.gate h1 { font: 420 clamp(30px, 6vw, 44px)/1.1 var(--serif); margin: 8px 0 0; }
+.gate p { color: var(--lichen); margin: 0; max-width: 42ch; }
+.gate-form { display: grid; gap: 10px; justify-items: center; margin-top: 10px; }
+.gate-form input {
+  font: 600 20px var(--sans); text-align: center; letter-spacing: 0.2em; width: 12ch;
+  padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+}
+.highlights[aria-pressed="true"] { color: var(--heather); }
+.gate[hidden], .gate-form[hidden], #content[hidden], .highlights[hidden] { display: none; }
