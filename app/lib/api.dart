@@ -77,6 +77,11 @@ class GalleryApi {
     return Person.fromJson(_decode(response) as Map<String, dynamic>);
   }
 
+  /// Deletes a person and every photo they are in.
+  Future<void> deletePerson(int id) async {
+    _decode(await _client.delete(Uri.parse(url('/persons/$id'))));
+  }
+
   Future<void> deletePhoto(int id) async {
     _decode(await _client.delete(Uri.parse(url('/photos/$id'))));
   }

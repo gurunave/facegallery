@@ -53,6 +53,7 @@ GalleryApi fakeApi({
       final id = int.parse(m.group(1)!);
       final person = persons.where((p) => p['id'] == id).firstOrNull;
       if (person == null) return json({'detail': 'Person not found'}, 404);
+      if (request.method == 'DELETE') return http.Response('', 204);
       if (request.method == 'PATCH') {
         final name = (jsonDecode(request.body) as Map)['name'];
         return json({...person, 'name': name});

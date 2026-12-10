@@ -8,7 +8,8 @@ import '../widgets/net_image.dart';
 import '../widgets/pebble.dart';
 import '../widgets/photo_grid.dart';
 
-/// All photos of one person; the name can be changed from here.
+/// All photos of one person; the name can be changed from here, and the
+/// person deleted. Pops `true` when the person was deleted.
 class PersonPage extends StatefulWidget {
   const PersonPage({super.key, required this.api, required this.personId});
 
@@ -62,6 +63,64 @@ class _PersonPageState extends State<PersonPage> {
     }
   }
 
+  Future<void> _delete(PersonDetail detail) async {
+    final person = detail.person;
+    final count = person.photoCount;
+    final shared = detail.photos
+        .where((ph) => ph.faces.any((f) => f.personId != person.id))
+        .length;
+    String photos(int n) => n == 1 ? '1 photo' : '$n photos';
+    final who = person.name ?? 'this person';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final p = Palette.of(context);
+        return AlertDialog(
+          title: Text(
+            person.name == null
+                ? 'Delete this person?'
+                : 'Delete ${person.name}?',
+          ),
+          content: Text(
+            [
+              'All ${photos(count)} with $who will be deleted from the server '
+                  'and the gallery.',
+              if (shared > 0)
+                '${shared == 1 ? '1 of them is a group photo' : '$shared of them are group photos'}, '
+                    'so other people lose ${shared == 1 ? 'it' : 'them'} too.',
+              "This can't be undone.",
+            ].join(' '),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: p.alert,
+                foregroundColor: p.paper,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text('Delete ${photos(count)}'),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await widget.api.deletePerson(person.id);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("The photos weren't deleted. $e")),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -106,22 +165,46 @@ class _PersonPageState extends State<PersonPage> {
                               style: t.bodyMedium?.copyWith(color: p.lichen),
                             ),
                             const SizedBox(height: 6),
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.only(
-                                  left: 0,
-                                  right: 10,
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.only(
+                                      left: 0,
+                                      right: 10,
+                                    ),
+                                    minimumSize: const Size(0, 36),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () => _rename(person),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    person.name == null
+                                        ? 'Add a name'
+                                        : 'Change name',
+                                  ),
                                 ),
-                                minimumSize: const Size(0, 36),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: () => _rename(person),
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              label: Text(
-                                person.name == null
-                                    ? 'Add a name'
-                                    : 'Change name',
-                              ),
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    minimumSize: const Size(0, 36),
+                                    visualDensity: VisualDensity.compact,
+                                    foregroundColor: p.alert,
+                                  ),
+                                  onPressed: () => _delete(detail),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Delete person'),
+                                ),
+                              ],
                             ),
                           ],
                         ),

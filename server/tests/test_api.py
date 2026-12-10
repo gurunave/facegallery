@@ -137,3 +137,36 @@ def test_photo_preview_is_small_and_removed_with_photo(client, engine):
     assert max(Image.open(BytesIO(r.content)).size) <= 720
     assert client.delete(f"/photos/{photo['id']}").status_code == 204
     assert client.get(f"/photos/{photo['id']}/preview").status_code == 404
+
+
+def test_delete_person_removes_every_photo_they_are_in(client, engine):
+    alice, bob, cara = identity(1), identity(2), identity(3)
+    engine.register(RED, [variant(alice, 1)])
+    engine.register(GREEN, [variant(alice, 2), variant(bob, 3)])
+    engine.register(BLUE, [variant(bob, 4), variant(cara, 5)])
+    p1 = upload(client, RED).json()
+    p2 = upload(client, GREEN).json()
+    p3 = upload(client, BLUE).json()
+    alice_id = p1["faces"][0]["person_id"]
+    bob_id = next(f["person_id"] for f in p3["faces"] if f["person_id"] != alice_id and f["bbox"][0] < 40)
+
+    assert client.delete(f"/persons/{alice_id}").status_code == 204
+    assert client.get(f"/persons/{alice_id}").status_code == 404
+    assert [p["id"] for p in client.get("/photos").json()] == [p3["id"]]
+    for p in (p1, p2):
+        assert client.get(f"/photos/{p['id']}/image").status_code == 404
+    # Bob loses the group photo with Alice but keeps his other one.
+    persons = {p["id"]: p for p in client.get("/persons").json()}
+    assert persons[bob_id]["photo_count"] == 1
+    assert len(persons) == 2
+    assert client.delete(f"/persons/{alice_id}").status_code == 404
+
+
+def test_ids_are_never_reused_after_deletes(client, engine):
+    engine.register(RED, [identity(1)])
+    first = upload(client, RED).json()
+    assert client.delete(f"/persons/{first['faces'][0]['person_id']}").status_code == 204
+    again = upload(client, RED).json()
+    assert again["id"] > first["id"]
+    assert again["faces"][0]["id"] > first["faces"][0]["id"]
+    assert again["faces"][0]["person_id"] > first["faces"][0]["person_id"]

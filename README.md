@@ -65,6 +65,7 @@ move between photos, and Save photo to download it. Its files are in `server/app
 | `GET` | `/persons` | Everyone found, most photographed first |
 | `GET` | `/persons/{id}` | One person with all their photos |
 | `PATCH` | `/persons/{id}` | Rename: `{"name": "Asha"}` |
+| `DELETE` | `/persons/{id}` | Delete a person and every photo they are in, group photos included |
 | `GET` | `/faces/{id}/thumb` | Square face thumbnail |
 
 ### Tests

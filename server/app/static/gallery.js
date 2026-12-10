@@ -122,6 +122,14 @@ async function poll() {
     if (generation !== state.generation || state.loading) return;
     const { body, total } = await getJson(photosUrl(0));
     if (generation !== state.generation) return;
+    // Photos deleted on the server (one, a person's, or all): start over.
+    const onServer = new Set(body.map((p) => p.id));
+    const oldest = body.length < PAGE ? -Infinity : body[body.length - 1].id;
+    if (state.photos.some((p) => p.id >= oldest && !onServer.has(p.id))) {
+      if (els.viewer.open) els.viewer.close();
+      resetPhotos();
+      return;
+    }
     const fresh = body.filter((p) => !state.ids.has(p.id));
     // Photos are newest first, so anything we haven't seen goes on top.
     if (fresh.length) prependPhotos(fresh);

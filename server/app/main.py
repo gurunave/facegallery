@@ -108,6 +108,10 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         # The guest gallery: faces as filters, new photos appear on their own.
         return FileResponse(STATIC_DIR / "gallery.html", media_type="text/html")
 
+    def remove_photo_files(photo_id: int, filename: str) -> None:
+        (store.photo_dir / filename).unlink(missing_ok=True)
+        (store.thumb_dir / f"photo-{photo_id}.jpg").unlink(missing_ok=True)
+
     @app.get("/health")
     def health():
         return {"status": "ok"}
@@ -187,8 +191,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             filename = store.delete_photo(photo_id)
         if filename is None:
             raise HTTPException(404, "Photo not found")
-        (store.photo_dir / filename).unlink(missing_ok=True)
-        (store.thumb_dir / f"photo-{photo_id}.jpg").unlink(missing_ok=True)
+        remove_photo_files(photo_id, filename)
         return Response(status_code=204)
 
     @app.get("/photos/{photo_id}/preview")
@@ -243,6 +246,18 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             raise HTTPException(404, "Person not found")
         photos = [photo_out(r) for r in store.list_photos(limit, offset, person_ids=[person_id])]
         return PersonDetail(**person_out(row).model_dump(), photos=photos)
+
+    @app.delete("/persons/{person_id}", status_code=204)
+    def delete_person(person_id: int):
+        """Delete a person and every photo they are in, including group photos."""
+        with store.lock:
+            if store.get_person(person_id) is None:
+                raise HTTPException(404, "Person not found")
+            for photo_id in store.photo_ids_for_person(person_id):
+                filename = store.delete_photo(photo_id)
+                if filename is not None:
+                    remove_photo_files(photo_id, filename)
+        return Response(status_code=204)
 
     @app.patch("/persons/{person_id}", response_model=PersonOut)
     def rename_person(person_id: int, body: PersonUpdate):

@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS faces (
 );
 CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
 CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
+-- Next id per table, so ids are never reused after deletes: browsers and the
+-- app cache images by URL, and /photos/5/preview must never mean a new photo.
+CREATE TABLE IF NOT EXISTS sequences (
+    name TEXT PRIMARY KEY,
+    next INTEGER NOT NULL
+);
 """
 
 
@@ -74,6 +80,18 @@ class Store:
             self._local.conn = conn
         return conn
 
+    def _next_id(self, table: str) -> int:
+        """An id never used before in table (callers hold the lock)."""
+        row = self.db.execute("SELECT next FROM sequences WHERE name = ?", (table,)).fetchone()
+        top = self.db.execute(f"SELECT COALESCE(MAX(id), 0) FROM {table}").fetchone()[0]
+        new_id = max(top + 1, row["next"] if row else 1)
+        self.db.execute(
+            "INSERT INTO sequences (name, next) VALUES (?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET next = excluded.next",
+            (table, new_id + 1),
+        )
+        return new_id
+
     # ---- persons -------------------------------------------------------
     def centroids(self) -> tuple[list[int], np.ndarray]:
         rows = self.db.execute("SELECT id, embedding_sum FROM persons").fetchall()
@@ -82,10 +100,12 @@ class Store:
         return [r["id"] for r in rows], normalise(np.stack([_vec(r["embedding_sum"]) for r in rows]))
 
     def create_person(self, embedding: np.ndarray) -> int:
-        cur = self.db.execute(
-            "INSERT INTO persons (embedding_sum, created_at) VALUES (?, ?)", (_blob(embedding), _now())
+        person_id = self._next_id("persons")
+        self.db.execute(
+            "INSERT INTO persons (id, embedding_sum, created_at) VALUES (?, ?, ?)",
+            (person_id, _blob(embedding), _now()),
         )
-        return cur.lastrowid
+        return person_id
 
     def add_to_person(self, person_id: int, embedding: np.ndarray) -> None:
         row = self.db.execute("SELECT embedding_sum FROM persons WHERE id = ?", (person_id,)).fetchone()
@@ -111,24 +131,33 @@ class Store:
     def get_person(self, person_id: int) -> sqlite3.Row | None:
         return next((p for p in self.list_persons() if p["id"] == person_id), None)
 
+    def photo_ids_for_person(self, person_id: int) -> list[int]:
+        rows = self.db.execute(
+            "SELECT DISTINCT photo_id FROM faces WHERE person_id = ? ORDER BY photo_id", (person_id,)
+        ).fetchall()
+        return [r["photo_id"] for r in rows]
+
     def rename_person(self, person_id: int, name: str | None) -> None:
         self.db.execute("UPDATE persons SET name = ? WHERE id = ?", (name, person_id))
         self.db.commit()
 
     # ---- photos --------------------------------------------------------
     def add_photo(self, filename: str, original_name: str | None, width: int, height: int) -> int:
-        cur = self.db.execute(
-            "INSERT INTO photos (filename, original_name, width, height, created_at) VALUES (?, ?, ?, ?, ?)",
-            (filename, original_name, width, height, _now()),
+        photo_id = self._next_id("photos")
+        self.db.execute(
+            "INSERT INTO photos (id, filename, original_name, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (photo_id, filename, original_name, width, height, _now()),
         )
-        return cur.lastrowid
+        return photo_id
 
     def add_face(self, photo_id: int, person_id: int, bbox, score: float, embedding: np.ndarray) -> int:
-        cur = self.db.execute(
-            "INSERT INTO faces (photo_id, person_id, x1, y1, x2, y2, score, embedding) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (photo_id, person_id, *bbox, score, _blob(embedding)),
+        face_id = self._next_id("faces")
+        self.db.execute(
+            "INSERT INTO faces (id, photo_id, person_id, x1, y1, x2, y2, score, embedding)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (face_id, photo_id, person_id, *bbox, score, _blob(embedding)),
         )
-        return cur.lastrowid
+        return face_id
 
     def get_photo(self, photo_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()

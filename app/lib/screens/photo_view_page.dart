@@ -77,11 +77,15 @@ class _PhotoViewPageState extends State<PhotoViewPage> {
     }
   }
 
-  void _openPerson(int personId) => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => PersonPage(api: widget.api, personId: personId),
-    ),
-  );
+  Future<void> _openPerson(int personId) async {
+    final deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PersonPage(api: widget.api, personId: personId),
+      ),
+    );
+    // Deleting the person deleted this photo too.
+    if (deleted == true && mounted) Navigator.pop(context, true);
+  }
 
   @override
   Widget build(BuildContext context) {
