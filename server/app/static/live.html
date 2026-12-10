@@ -9,11 +9,77 @@
   <link rel="stylesheet" href="/static/live.css">
 </head>
 <body>
+  <div class="snow" aria-hidden="true"></div>
+  <div class="lights" aria-hidden="true" id="lights"></div>
+
+  <!-- side decorations: a tree on the left, ornaments hanging on the right -->
+  <div class="deco deco-left" aria-hidden="true">
+    <svg viewBox="0 0 220 320" preserveAspectRatio="xMidYMax meet">
+      <defs>
+        <linearGradient id="leaf" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#2f7a4f"/><stop offset="1" stop-color="#1c5236"/>
+        </linearGradient>
+      </defs>
+      <rect x="100" y="250" width="20" height="30" rx="3" fill="#5a3a22"/>
+      <path d="M110 40 L190 255 Q110 268 30 255 Z" fill="url(#leaf)"/>
+      <path d="M110 40 L170 170 Q110 182 50 170 Z" fill="#2a6d46"/>
+      <path d="M110 40 L150 105 Q110 114 70 105 Z" fill="#348457"/>
+      <path d="M62 140 Q110 165 158 128" stroke="#e2bd72" stroke-width="2.5" fill="none" opacity=".9"/>
+      <path d="M48 205 Q110 232 176 190" stroke="#e2bd72" stroke-width="2.5" fill="none" opacity=".9"/>
+      <path d="M78 92 Q110 108 140 86" stroke="#e2bd72" stroke-width="2" fill="none" opacity=".9"/>
+      <g class="tree-lights">
+        <circle cx="92" cy="98" r="5" fill="#b3263a"/><circle cx="128" cy="92" r="5" fill="#e2bd72"/>
+        <circle cx="76" cy="146" r="6" fill="#e2bd72"/><circle cx="112" cy="152" r="6" fill="#b3263a"/>
+        <circle cx="146" cy="136" r="6" fill="#f2efe6"/>
+        <circle cx="62" cy="212" r="7" fill="#b3263a"/><circle cx="100" cy="222" r="7" fill="#f2efe6"/>
+        <circle cx="138" cy="214" r="7" fill="#e2bd72"/><circle cx="170" cy="196" r="6" fill="#b3263a"/>
+      </g>
+      <path class="tree-star" d="M110 14 l6.5 15 16 1.2-12.3 10.4 3.9 15.6L110 47.6 95.9 56.2l3.9-15.6L87.5 30.2l16-1.2z" fill="#f5c86a"/>
+      <g>
+        <rect x="34" y="262" width="46" height="38" rx="3" fill="#b3263a"/>
+        <rect x="53" y="262" width="8" height="38" fill="#e2bd72"/>
+        <rect x="34" y="276" width="46" height="7" fill="#e2bd72"/>
+        <rect x="132" y="270" width="54" height="30" rx="3" fill="#f2efe6"/>
+        <rect x="155" y="270" width="8" height="30" fill="#b3263a"/>
+        <rect x="88" y="278" width="34" height="22" rx="3" fill="#e2bd72"/>
+        <rect x="102" y="278" width="6" height="22" fill="#2a6d46"/>
+      </g>
+    </svg>
+  </div>
+  <div class="deco deco-right" aria-hidden="true">
+    <div class="hang" style="--x:18%; --len:22vh; --d:0s">
+      <span class="bauble" style="--c:#b3263a"></span>
+    </div>
+    <div class="hang" style="--x:52%; --len:38vh; --d:-1.4s">
+      <span class="gift-tag">Thankful</span>
+    </div>
+    <div class="hang" style="--x:84%; --len:14vh; --d:-0.7s">
+      <span class="bauble" style="--c:#e2bd72"></span>
+    </div>
+    <div class="hang" style="--x:30%; --len:52vh; --d:-2.1s">
+      <span class="bauble small" style="--c:#2f7a4f"></span>
+    </div>
+    <div class="hang" style="--x:76%; --len:46vh; --d:-1s">
+      <span class="bauble small" style="--c:#f2efe6"></span>
+    </div>
+  </div>
+
+  <header class="theme">
+    <p class="theme-kicker">
+      <svg class="sprig" viewBox="0 0 40 24" aria-hidden="true"><use href="#holly"/></svg>
+      Merry Christmas
+      <svg class="sprig flip" viewBox="0 0 40 24" aria-hidden="true"><use href="#holly"/></svg>
+    </p>
+    <h1 class="theme-title">Attitude of <em>Gratitude</em></h1>
+  </header>
+
   <main class="stage" aria-live="polite">
     <img class="shot" id="shot-a" alt="">
     <img class="shot" id="shot-b" alt="">
     <div class="waiting" id="waiting" hidden>
-      <div class="waiting-mark" aria-hidden="true"></div>
+      <div class="waiting-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.6L21.5 9l-5.3 4.4 1.7 6.9L12 16.6 6.1 20.3l1.7-6.9L2.5 9l6.9-.4z"/></svg>
+      </div>
       <p class="waiting-title">Photos appear here as they're taken</p>
     </div>
   </main>
@@ -21,10 +87,12 @@
   <footer class="bar">
     <div class="caption">
       <p class="event" id="event">Face Gallery</p>
-      <p class="tag" id="tag" hidden>Just taken</p>
+      <p class="thanks" id="thanks">Grateful for every smile today</p>
+      <p class="tag" id="tag" hidden><span aria-hidden="true">✦</span> Just taken</p>
     </div>
     <aside class="code" aria-label="Scan to find your photos">
-      <img src="/gallery-qr.svg" alt="QR code for the photo gallery" width="132" height="132">
+      <span class="ribbon" aria-hidden="true"></span>
+      <img src="/gallery-qr.svg?dark=1D3A2D&amp;light=FBF6EC" alt="QR code for the photo gallery" width="132" height="132">
       <div>
         <p class="code-title">Find your photos</p>
         <p class="code-text">Scan with your phone camera, then tap Find my photos.</p>
@@ -32,6 +100,16 @@
       </div>
     </aside>
   </footer>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="holly" viewBox="0 0 40 24">
+      <path fill="#2f7a4f" d="M20 13C15 6 8 4 2 6c2 1 2 3 1 4 2 0 3 2 2 3 2-1 4 0 4 2 1-2 3-2 4-1 0-2 2-3 3-2 1-1 3-2 4 1z"/>
+      <path fill="#3f9563" d="M20 13c5-7 12-9 18-7-2 1-2 3-1 4-2 0-3 2-2 3-2-1-4 0-4 2-1-2-3-2-4-1 0-2-2-3-3-2-1-1-3-2-4 1z"/>
+      <circle cx="17.5" cy="15" r="3" fill="#c8323f"/>
+      <circle cx="22.5" cy="15.5" r="3" fill="#b0283a"/>
+      <circle cx="20" cy="19.5" r="3" fill="#d23c48"/>
+    </symbol>
+  </svg>
 
   <script src="/static/live.js" defer></script>
 </body>

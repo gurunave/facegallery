@@ -1,9 +1,11 @@
-/* Live screen: a slideshow for a TV or laptop beside the booth. Always dark. */
+/* Live screen: a slideshow for a TV or laptop beside the booth.
+   Christmas look, "Attitude of Gratitude": evergreen night, warm gold, cranberry. */
 
 @font-face {
   font-family: "Literata";
   src: url("/static/fonts/Literata.woff2") format("woff2");
   font-weight: 200 900;
+  font-style: normal;
   font-display: swap;
 }
 @font-face {
@@ -14,13 +16,17 @@
 }
 
 :root {
-  --backdrop: #111714;
-  --on-backdrop: #e4ece8;
-  --soft: #a3b2ab;
-  --paper: #f8faf9;
-  --ink: #26332e;
-  --lichen: #5e7068;
-  --heather: #c3b2da;
+  --pine: #0e2219;
+  --pine-deep: #08160f;
+  --on-backdrop: #f3ecdf;
+  --soft: #c9bfae;
+  --gold: #e2bd72;
+  --gold-deep: #b98f3e;
+  --cranberry: #b3263a;
+  --cranberry-deep: #8a1b2c;
+  --paper: #fbf6ec;
+  --ink: #1d3a2d;
+  --muted: #5d6f63;
   color-scheme: dark;
 }
 
@@ -28,16 +34,165 @@
 html, body { height: 100%; }
 body {
   margin: 0;
-  background: var(--backdrop);
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(226, 189, 114, 0.13), transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 50%, var(--pine) 40%, var(--pine-deep) 100%);
   color: var(--on-backdrop);
   font: 400 16px/1.4 "Figtree", system-ui, sans-serif;
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: auto 1fr auto;
   overflow: hidden;
   cursor: none;
 }
 
-.stage { position: relative; min-height: 0; margin: 3vh 3vw 0; }
+/* ---- falling snow (two slow layers of soft dots) ---------------------- */
+.snow, .snow::before, .snow::after {
+  position: fixed;
+  inset: -100vh 0 0;
+  pointer-events: none;
+}
+.snow { z-index: 0; }
+.snow::before, .snow::after { content: ""; }
+.snow::before {
+  background-image:
+    radial-gradient(2.5px 2.5px at 20px 30px, rgba(255,255,255,0.75), transparent),
+    radial-gradient(2px 2px at 140px 90px, rgba(255,255,255,0.6), transparent),
+    radial-gradient(3px 3px at 260px 160px, rgba(255,255,255,0.55), transparent),
+    radial-gradient(2px 2px at 330px 40px, rgba(255,255,255,0.7), transparent),
+    radial-gradient(2.5px 2.5px at 80px 220px, rgba(255,255,255,0.5), transparent);
+  background-size: 380px 260px;
+  animation: snow 22s linear infinite;
+  opacity: 0.8;
+}
+.snow::after {
+  background-image:
+    radial-gradient(4px 4px at 60px 50px, rgba(255,255,255,0.5), transparent),
+    radial-gradient(3.5px 3.5px at 300px 180px, rgba(255,255,255,0.45), transparent),
+    radial-gradient(4px 4px at 480px 300px, rgba(255,255,255,0.4), transparent);
+  background-size: 560px 420px;
+  animation: snow 34s linear infinite;
+  opacity: 0.6;
+  filter: blur(0.6px);
+}
+@keyframes snow { to { transform: translateY(100vh); } }
+
+/* ---- string of lights along the top ---------------------------------- */
+.lights {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 6vmin;
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-start;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(ellipse 52% 3.2vmin at 50% 0, transparent 96%, rgba(40, 60, 48, 0.9) 97%, transparent 100%) 0 0 / 8.4vw 6vmin repeat-x;
+}
+.bulb {
+  width: 1.1vmin; height: 1.7vmin;
+  min-width: 7px; min-height: 11px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--c);
+  box-shadow: 0 0 1.4vmin 0.3vmin var(--c);
+  animation: twinkle 3.2s ease-in-out infinite;
+  animation-delay: var(--d);
+}
+@keyframes twinkle { 50% { opacity: 0.45; box-shadow: 0 0 0.6vmin 0 var(--c); } }
+
+/* ---- theme heading ---------------------------------------------------- */
+.theme { position: relative; z-index: 1; text-align: center; padding: 6.5vmin 3vw 0; }
+.theme p, .theme h1 { margin: 0; }
+.theme-kicker {
+  display: inline-flex; align-items: center; gap: 1.2vmin;
+  color: var(--gold);
+  font-weight: 600;
+  font-size: clamp(12px, 1.6vmin, 22px);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+.sprig { width: 4.4vmin; height: 2.6vmin; min-width: 28px; min-height: 17px; }
+.theme-title {
+  margin-top: 0.4vmin !important;
+  font: 400 clamp(30px, 6vmin, 92px)/1.05 "Literata", Georgia, serif;
+  letter-spacing: -0.015em;
+  color: var(--on-backdrop);
+  text-shadow: 0 0 3vmin rgba(226, 189, 114, 0.25);
+}
+.theme-title em {
+  font-style: italic;
+  font-weight: 500;
+  color: var(--gold);
+}
+
+/* ---- side decorations (kept to the outer edges, behind the photo) ----- */
+.deco { position: fixed; z-index: 0; pointer-events: none; width: 15vw; }
+.deco-left { left: 3vw; top: 26vh; height: 54vh; }
+.deco-left svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1.5vmin 3vmin rgba(0, 0, 0, 0.45)); }
+.tree-lights circle { animation: twinkle-soft 2.8s ease-in-out infinite; }
+.tree-lights circle:nth-child(2n) { animation-delay: -1.4s; }
+.tree-lights circle:nth-child(3n) { animation-delay: -0.7s; }
+.tree-star { filter: drop-shadow(0 0 6px rgba(245, 200, 106, 0.9)); }
+@keyframes twinkle-soft { 50% { opacity: 0.55; } }
+
+.deco-right { right: 5vw; top: 0; height: 80vh; }
+.hang {
+  position: absolute;
+  top: 0;
+  left: var(--x);
+  width: 0;
+  height: var(--len);
+  border-left: 1px solid rgba(226, 189, 114, 0.55);
+  transform-origin: top center;
+  animation: sway 6s ease-in-out infinite;
+  animation-delay: var(--d);
+}
+@keyframes sway { 0%, 100% { transform: rotate(-2.2deg); } 50% { transform: rotate(2.2deg); } }
+.bauble {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 6vmin; height: 6vmin;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.75) 0 6%, transparent 22%), var(--c);
+  box-shadow: inset -0.8vmin -0.9vmin 1.6vmin rgba(0, 0, 0, 0.35), 0 0 2.4vmin rgba(226, 189, 114, 0.25);
+  margin-top: 0.9vmin;
+}
+.bauble::before {
+  content: "";
+  position: absolute;
+  top: -0.9vmin; left: 50%;
+  width: 1.6vmin; height: 1.1vmin;
+  transform: translateX(-50%);
+  border-radius: 0.3vmin;
+  background: linear-gradient(90deg, var(--gold-deep), var(--gold), var(--gold-deep));
+}
+.bauble.small { width: 4.2vmin; height: 4.2vmin; }
+.gift-tag {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  transform: translateX(-50%) rotate(-4deg);
+  padding: 0.9vmin 1.6vmin 0.9vmin 2.4vmin;
+  background: var(--paper);
+  color: var(--cranberry);
+  font: italic 500 clamp(14px, 2.2vmin, 30px)/1 "Literata", Georgia, serif;
+  clip-path: polygon(1.4vmin 0, 100% 0, 100% 100%, 1.4vmin 100%, 0 50%);
+  box-shadow: 0 1vmin 2vmin rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+}
+.gift-tag::before {
+  content: "";
+  position: absolute;
+  left: 1.1vmin; top: 50%;
+  width: 0.7vmin; height: 0.7vmin;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--pine);
+}
+
+/* ---- photo ------------------------------------------------------------ */
+.stage { position: relative; z-index: 1; min-height: 0; margin: 2.4vh 4vw 0; }
 .shot {
   position: absolute;
   inset: 0;
@@ -47,61 +202,84 @@ body {
   opacity: 0;
   transform: scale(1.015);
   transition: opacity 900ms ease, transform 6s ease-out;
+  filter: drop-shadow(0 0 0.5vmin rgba(226, 189, 114, 0.85)) drop-shadow(0 2vmin 4vmin rgba(0, 0, 0, 0.55));
 }
 .shot.on { opacity: 1; transform: scale(1); }
 
 .waiting { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .waiting[hidden] { display: none; }
-.waiting-mark {
-  width: 14vmin; height: 14vmin; margin: 0 auto 3vmin;
-  border-radius: 40%;
-  border: 2px solid var(--heather);
-  animation: breathe 3.6s ease-in-out infinite;
-}
+.waiting-mark { width: 12vmin; height: 12vmin; margin: 0 auto 3vmin; animation: breathe 3.6s ease-in-out infinite; }
+.waiting-mark svg { width: 100%; height: 100%; fill: var(--gold); filter: drop-shadow(0 0 2vmin rgba(226, 189, 114, 0.6)); }
 .waiting-title { margin: 0; font: 400 clamp(22px, 3.4vmin, 44px)/1.2 "Literata", Georgia, serif; color: var(--soft); }
 @keyframes breathe { 50% { transform: scale(1.08); opacity: 0.6; } }
 
+/* ---- footer ----------------------------------------------------------- */
 .bar {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 4vw;
-  padding: 2.4vh 3vw 3vh;
+  padding: 2.4vh 4vw 3.4vh;
 }
+.caption p { margin: 0; }
 .event {
-  margin: 0;
-  font: 420 clamp(26px, 4.2vmin, 64px)/1.1 "Literata", Georgia, serif;
+  font: 420 clamp(24px, 3.8vmin, 58px)/1.1 "Literata", Georgia, serif;
   letter-spacing: -0.01em;
 }
+.thanks {
+  margin-top: 0.8vmin !important;
+  color: var(--soft);
+  font: italic 400 clamp(16px, 2.2vmin, 30px)/1.3 "Literata", Georgia, serif;
+  transition: opacity 600ms ease;
+}
+.thanks.fade { opacity: 0; }
 .tag {
   display: inline-block;
-  margin: 1.2vmin 0 0;
-  padding: 0.5em 1em;
+  margin-top: 1.4vmin !important;
+  padding: 0.5em 1.1em;
   border-radius: 999px;
-  background: var(--heather);
-  color: #221a2c;
+  background: linear-gradient(180deg, var(--cranberry), var(--cranberry-deep));
+  color: #fff6e6;
+  box-shadow: 0 0 0 2px var(--gold) inset, 0 0.6vmin 2vmin rgba(179, 38, 58, 0.45);
   font-weight: 600;
   font-size: clamp(14px, 1.8vmin, 24px);
 }
+.tag span { color: var(--gold); }
 .tag[hidden] { display: none; }
 
 .code {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 1.6vmin;
-  padding: 1.6vmin;
+  padding: 1.8vmin;
   border-radius: 2.4vmin;
   background: var(--paper);
   color: var(--ink);
-  max-width: 46vmin;
+  max-width: 48vmin;
+  box-shadow: 0 0 0 0.35vmin var(--gold), 0 1.6vmin 4vmin rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+/* a cranberry ribbon wrapped across the card's corner, like a gift */
+.ribbon {
+  position: absolute;
+  top: 2.6vmin; right: -5vmin;
+  width: 18vmin; height: 2.2vmin;
+  background: var(--cranberry);
+  box-shadow: 0 0 0 0.25vmin var(--gold) inset;
+  transform: rotate(45deg);
 }
 .code img { width: 16vmin; height: 16vmin; min-width: 96px; min-height: 96px; display: block; }
 .code p { margin: 0; }
+.code > div { padding-right: 3vmin; }
 .code-title { font: 480 clamp(18px, 2.6vmin, 34px)/1.15 "Literata", Georgia, serif; }
-.code-text { margin-top: 0.6vmin !important; color: var(--lichen); font-size: clamp(13px, 1.6vmin, 20px); }
-.code-url { margin-top: 0.6vmin !important; color: var(--lichen); font-size: clamp(12px, 1.4vmin, 18px); word-break: break-all; }
+.code-text { margin-top: 0.6vmin !important; color: var(--muted); font-size: clamp(13px, 1.6vmin, 20px); }
+.code-url { margin-top: 0.6vmin !important; color: var(--muted); font-size: clamp(12px, 1.4vmin, 18px); word-break: break-all; }
 
 @media (prefers-reduced-motion: reduce) {
   .shot { transition: opacity 300ms linear; transform: none; }
-  .waiting-mark { animation: none; }
+  .waiting-mark, .bulb, .snow::before, .snow::after, .hang, .tree-lights circle { animation: none; }
+  .thanks { transition: none; }
 }

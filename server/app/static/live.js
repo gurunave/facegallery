@@ -89,5 +89,47 @@ function show(id, isFresh) {
   next.src = `/photos/${id}/image`;
 }
 
+// ---- Christmas touches: a string of lights and rotating thank-you lines ----
+
+const THANKS = [
+  "Grateful for every smile today",
+  "Thankful for the people beside us",
+  "Counting blessings, not just photos",
+  "Joy shared is joy doubled",
+  "Thank you for being here",
+  "Gratitude turns what we have into enough",
+];
+const THANKS_MS = 9000;
+const BULB_COLOURS = ["#f5c86a", "#e0414f", "#5fbf7f", "#fff1cf", "#e88a3c"];
+
+function hangLights() {
+  const lights = document.getElementById("lights");
+  const count = Math.max(12, Math.round(window.innerWidth / 70));
+  lights.replaceChildren();
+  for (let i = 0; i < count; i++) {
+    const bulb = document.createElement("span");
+    bulb.className = "bulb";
+    bulb.style.setProperty("--c", BULB_COLOURS[i % BULB_COLOURS.length]);
+    bulb.style.setProperty("--d", `${((i * 0.7) % 3.2).toFixed(2)}s`);
+    bulb.style.marginTop = `${(Math.sin((i / count) * Math.PI * 12) * 0.9 + 1.6).toFixed(2)}vmin`;
+    lights.append(bulb);
+  }
+}
+
+const thanksEl = document.getElementById("thanks");
+let thanksIndex = 0;
+function nextThanks() {
+  thanksEl.classList.add("fade");
+  setTimeout(() => {
+    thanksIndex = (thanksIndex + 1) % THANKS.length;
+    thanksEl.textContent = THANKS[thanksIndex];
+    thanksEl.classList.remove("fade");
+  }, 600);
+}
+
+hangLights();
+window.addEventListener("resize", hangLights);
+setInterval(nextThanks, THANKS_MS);
+
 poll();
 setInterval(poll, POLL_MS);
