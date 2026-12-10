@@ -52,6 +52,34 @@ class FakeCamera implements BoothCamera {
 }
 
 void main() {
+  group('held orientation', () {
+    const g = 9.8;
+    const up = DeviceOrientation.portraitUp;
+
+    test('reads the four ways a phone can be held', () {
+      expect(orientationFromGravity(0, g, DeviceOrientation.landscapeLeft), up);
+      expect(orientationFromGravity(g, 0, up), DeviceOrientation.landscapeLeft);
+      expect(
+        orientationFromGravity(-g, 0, up),
+        DeviceOrientation.landscapeRight,
+      );
+      expect(orientationFromGravity(0, -g, up), DeviceOrientation.portraitDown);
+    });
+
+    test('a slight tilt still counts', () {
+      expect(
+        orientationFromGravity(-8.5, 2.5, up),
+        DeviceOrientation.landscapeRight,
+      );
+    });
+
+    test('keeps the last answer when flat or halfway', () {
+      const left = DeviceOrientation.landscapeLeft;
+      expect(orientationFromGravity(0.5, 1, left), left); // lying on a table
+      expect(orientationFromGravity(6.9, 6.9, left), left); // at 45°
+    });
+  });
+
   group('shutter keys', () {
     test('volume, enter and camera keys press the shutter', () {
       var now = DateTime(2026);
