@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -162,6 +163,13 @@ class BoothPageState extends State<BoothPage>
     if (_taking || !_cameraReady) return;
     _taking = true;
     _shotError = null;
+    // Best effort: the live screen counts down too. A slow or missing server never holds up the shot.
+    unawaited(
+      widget.api
+          .liveCountdown(_delay)
+          .timeout(const Duration(seconds: 3))
+          .catchError((Object _) {}),
+    );
     for (var n = _delay; n > 0; n--) {
       setState(() => _count = n);
       await Future<void>.delayed(const Duration(seconds: 1));

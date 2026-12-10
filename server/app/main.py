@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import io
 import tempfile
+import time
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -31,6 +32,9 @@ from .store import Store
 
 THUMB_SIZE = 256
 PREVIEW_SIZE = 720
+SCREEN_SIZE = 1920  # the live screen's copy: sharp on a TV, a fraction of the full file
+FAVOURITES_LIMIT = 200
+COUNTDOWN_MAX = 10
 ZIP_LIMIT = 1000
 STATIC_DIR = Path(__file__).parent / "static"
 BULK_LIMIT = 500
@@ -112,9 +116,20 @@ class AdminConfig(BaseModel):
     live_pin: str = Field("", max_length=32)
     live_interval: int = Field(7, ge=3, le=120)
     live_starred_only: bool = False
-    live_theme: Literal["christmas", "plain"] = "christmas"
+    live_theme: Literal["christmas", "plain", "gold", "party", "bright"] = "christmas"
     live_title: str = Field("", max_length=120)
     live_message: str = Field("", max_length=200)
+    # single: one photo at a time; mosaic: a wall of photos; mixed: mostly single, a wall now and then
+    live_layout: Literal["single", "mosaic", "mixed"] = "mixed"
+    live_names: bool = True
+    live_motion: bool = True
+    live_counter: bool = True
+    live_countdown: bool = True
+    # Guest gallery look and extras
+    gallery_theme: Literal["classic", "midnight", "festive", "blush"] = "classic"
+    gallery_layout: Literal["grid", "masonry", "feed"] = "grid"
+    guest_naming: bool = True
+    favourites_enabled: bool = True
 
 
 class AdminConfigUpdate(BaseModel):
@@ -132,6 +147,23 @@ class AdminConfigUpdate(BaseModel):
     live_theme: str | None = None
     live_title: str | None = None
     live_message: str | None = None
+    live_layout: str | None = None
+    live_names: bool | None = None
+    live_motion: bool | None = None
+    live_counter: bool | None = None
+    live_countdown: bool | None = None
+    gallery_theme: str | None = None
+    gallery_layout: str | None = None
+    guest_naming: bool | None = None
+    favourites_enabled: bool | None = None
+
+
+class NameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class CountdownIn(BaseModel):
+    seconds: int = Field(0, ge=0, le=COUNTDOWN_MAX)
 
 
 class UnlockIn(BaseModel):
@@ -180,6 +212,8 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         expose_headers=["X-Total-Count", "Content-Disposition"],
     )
     app.state.store = store
+    # The booth's latest countdown, for the live screen: kept in memory, it only matters for seconds.
+    countdown = {"id": 0, "ends": 0.0}
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     # ---- helpers ----------------------------------------------------------
@@ -333,6 +367,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def remove_photo_files(photo_id: int, filename: str) -> None:
         (store.photo_dir / filename).unlink(missing_ok=True)
         (store.thumb_dir / f"photo-{photo_id}.jpg").unlink(missing_ok=True)
+        (store.thumb_dir / f"screen-{photo_id}.jpg").unlink(missing_ok=True)
 
     def delete_photo_and_files(photo_id: int) -> bool:
         with store.lock:
@@ -445,6 +480,10 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             "downloads": cfg.downloads_enabled or admin_viewer(request),
             "live": live,
             "live_pin_scope": scope,
+            "theme": cfg.gallery_theme,
+            "layout": cfg.gallery_layout,
+            "guest_naming": cfg.guest_naming,
+            "favourites": cfg.favourites_enabled,
         }
 
     @app.post("/access", status_code=204)
@@ -477,6 +516,37 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             "theme": cfg.live_theme,
             "title": cfg.live_title,
             "message": cfg.live_message,
+            "layout": cfg.live_layout,
+            "names": cfg.live_names,
+            "motion": cfg.live_motion,
+            "counter": cfg.live_counter,
+            "countdown": cfg.live_countdown,
+        }
+
+    @app.post("/live/countdown", status_code=204)
+    def start_countdown(request: Request, body: CountdownIn):
+        """The booth is about to take a photo: the live screen counts down with it (0 shows "Smile!")."""
+        guard.require(request)
+        countdown["id"] += 1
+        countdown["ends"] = time.monotonic() + body.seconds
+        return Response(status_code=204)
+
+    @app.get("/live/pulse")
+    def live_pulse(request: Request):
+        """Polled every second by the live screen: the booth's countdown and how many photos there are."""
+        cfg = config()
+        status, _ = live_status(request, cfg)
+        if status != "open" and not (admin_viewer(request) and status != "off"):
+            raise HTTPException(403, "The live screen is not open")
+        left = countdown["ends"] - time.monotonic()
+        shot = None
+        # A countdown stays news for a moment after it ends, for the "Smile!".
+        if cfg.live_countdown and countdown["id"] and left > -1.5:
+            shot = {"id": countdown["id"], "ends_in_ms": int(left * 1000)}
+        status_filter = "starred" if cfg.live_starred_only else None
+        return {
+            "countdown": shot,
+            "total": store.count_photos([], store.active_event_id(), False, status_filter),
         }
 
     # ---- events ---------------------------------------------------------------
@@ -569,6 +639,8 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         offset: int = Query(0, ge=0),
         person: list[int] = Query(default=[], description="Only photos with all of these people"),
         event: int | None = Query(None, description="Defaults to the current event"),
+        id: list[int] = Query(default=[], max_length=FAVOURITES_LIMIT, description="Only these photos"),
+        ids: bool = Query(False, description="Filter by id even when the list is empty"),
         include_hidden: bool = Query(False, description="Also hidden photos (needs the admin PIN)"),
         status: Literal["starred", "pending", "hidden"] | None = Query(
             None, description="Only starred photos; pending and hidden need the admin PIN"
@@ -577,8 +649,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         require_view(request)
         hidden = show_hidden(request, include_hidden or status in ("pending", "hidden"))
         event_id = event_or_active(event)
-        response.headers["X-Total-Count"] = str(store.count_photos(person, event_id, hidden, status))
-        return [photo_out(r) for r in store.list_photos(limit, offset, person, event_id, hidden, status)]
+        only = id if (id or ids) else None
+        response.headers["X-Total-Count"] = str(store.count_photos(person, event_id, hidden, status, only))
+        return [photo_out(r) for r in store.list_photos(limit, offset, person, event_id, hidden, status, only)]
 
     @app.post("/photos/bulk", status_code=204)
     def bulk_photos(request: Request, body: BulkIn):
@@ -602,6 +675,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         event: int | None = None,
         include_hidden: bool = Query(False, description="Admins only: hidden and pending photos too"),
         status: Literal["starred"] | None = None,
+        id: list[int] = Query(default=[], max_length=FAVOURITES_LIMIT, description="Only these photos"),
     ):
         """All matching photos in one zip file, newest first."""
         cfg = require_view(request)
@@ -609,7 +683,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         if include_hidden and not admin_viewer(request):
             raise HTTPException(401, "This needs the admin PIN")
         event_id = event_or_active(event)
-        rows = store.list_photos(ZIP_LIMIT, 0, person, event_id, include_hidden, status)
+        rows = store.list_photos(ZIP_LIMIT, 0, person, event_id, include_hidden, status, id or None)
         if not rows:
             raise HTTPException(404, "No photos to download")
         tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
@@ -665,14 +739,18 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return Response(status_code=204)
 
     @app.get("/photos/{photo_id}/preview")
-    def photo_preview(request: Request, photo_id: int):
-        """A small copy for the gallery grid, so guests' phones don't load full photos."""
+    def photo_preview(request: Request, photo_id: int, size: Literal["grid", "screen"] = "grid"):
+        """A small copy for the gallery grid, so guests' phones don't load full photos.
+
+        size=screen is a bigger copy for the live screen: sharp on a TV, quick over venue Wi-Fi.
+        """
         row = visible_photo(request, photo_id)
-        path = store.thumb_dir / f"photo-{photo_id}.jpg"
+        prefix, side = ("screen", SCREEN_SIZE) if size == "screen" else ("photo", PREVIEW_SIZE)
+        path = store.thumb_dir / f"{prefix}-{photo_id}.jpg"
         if not path.exists():
             with Image.open(store.photo_dir / row["filename"]) as img:
                 img = img.convert("RGB")
-                img.thumbnail((PREVIEW_SIZE, PREVIEW_SIZE))
+                img.thumbnail((side, side))
                 tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
                 img.save(tmp, "JPEG", quality=82)
                 tmp.replace(path)
@@ -772,6 +850,59 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         name = (body.name or "").strip() or None
         store.rename_person(person_id, name)
         return person_out(store.get_person(person_id))
+
+    @app.post("/persons/{person_id}/name", status_code=204)
+    def suggest_name(request: Request, person_id: int, body: NameIn):
+        """A guest names their own face. It shows once an admin approves it."""
+        cfg = require_view(request)
+        if not cfg.guest_naming:
+            raise HTTPException(403, "Naming is turned off for this gallery")
+        person = store.get_person(person_id, include_hidden=False)
+        if person is None:
+            raise HTTPException(404, "Person not found")
+        if person["name"]:
+            raise HTTPException(409, "This person already has a name")
+        name = " ".join(body.name.split())
+        if not name:
+            raise HTTPException(422, "Type a name")
+        if store.count_name_suggestions(person_id) >= 5:
+            raise HTTPException(429, "This face already has names waiting for the host")
+        store.suggest_name(person_id, name)
+        return Response(status_code=204)
+
+    @app.get("/admin/name-suggestions")
+    def list_name_suggestions(request: Request):
+        guard.require(request)
+        out = []
+        for r in store.list_name_suggestions():
+            person = store.get_person(r["person_id"])
+            if person is None:
+                continue
+            out.append({
+                "id": r["id"],
+                "person_id": r["person_id"],
+                "event_id": r["event_id"],
+                "name": r["name"],
+                "current_name": r["current_name"],
+                "created_at": r["created_at"],
+                "cover_url": f"/faces/{person['cover_face_id']}/thumb",
+            })
+        return out
+
+    @app.post("/admin/name-suggestions/{suggestion_id}/approve", response_model=PersonOut)
+    def approve_name(request: Request, suggestion_id: int):
+        guard.require(request)
+        person_id = store.approve_name_suggestion(suggestion_id)
+        if person_id is None:
+            raise HTTPException(404, "Suggestion not found")
+        return person_out(store.get_person(person_id))
+
+    @app.delete("/admin/name-suggestions/{suggestion_id}", status_code=204)
+    def reject_name(request: Request, suggestion_id: int):
+        guard.require(request)
+        if not store.delete_name_suggestion(suggestion_id):
+            raise HTTPException(404, "Suggestion not found")
+        return Response(status_code=204)
 
     @app.post("/persons/{person_id}/merge", response_model=PersonOut)
     def merge_person(request: Request, person_id: int, body: MergeIn = Body(...)):
