@@ -38,7 +38,27 @@
       </label>
       <p class="find-note" id="find-note" aria-live="polite">Take a selfie and we'll show the photos you're in. Your selfie isn't saved.</p>
       <button type="button" class="text-button highlights" id="highlights" aria-pressed="false" hidden>★ Highlights</button>
+      <button type="button" class="text-button favs-filter" id="favs-filter" aria-pressed="false" hidden>♥ Favourites</button>
     </div>
+    <div class="me" id="me" hidden>
+      <button type="button" class="me-button" id="me-button">
+        <span class="me-img"><img id="me-img" alt=""></span>
+        <span class="me-text">
+          <span class="me-title">My photos</span>
+          <span class="me-count" id="me-count"></span>
+        </span>
+        <span class="me-badge" id="me-badge" hidden></span>
+      </button>
+      <button type="button" class="text-button forget" id="me-forget">Not you?</button>
+    </div>
+    <form class="name-form" id="name-form" hidden>
+      <label for="name-input">Add your name so friends can find your photos</label>
+      <div class="name-row">
+        <input id="name-input" type="text" maxlength="60" autocomplete="given-name" placeholder="Your name" required>
+        <button type="submit" class="button button-small">Add</button>
+      </div>
+      <p class="find-note" id="name-note" aria-live="polite">The host checks names before they show.</p>
+    </form>
   </header>
 
   <section class="faces" aria-labelledby="faces-label">
@@ -49,6 +69,7 @@
   <div class="filterbar" id="filterbar" hidden>
     <p id="filter-text" aria-live="polite"></p>
     <div class="filter-actions">
+      <button type="button" class="text-button" id="share-link">Share link</button>
       <a class="text-button" id="download-all" download>Download all</a>
       <button type="button" class="text-button" id="clear">Show everyone</button>
     </div>
@@ -72,6 +93,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
       <div class="viewer-actions">
+        <button type="button" class="icon-button fav-toggle" id="viewer-fav" aria-pressed="false" aria-label="Add to favourites" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+        </button>
         <button type="button" class="button button-ghost" id="viewer-share" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>
           Share
@@ -96,6 +120,8 @@
       <div class="viewer-people-row" id="viewer-people"></div>
     </div>
   </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="/static/gallery.js" defer></script>
 </body>

@@ -177,6 +177,11 @@ class GalleryApi {
   Future<void> deleteEvent(int id) => _send('DELETE', '/events/$id');
 
   /// Deletes every event, photo and person on the server.
+  /// Tells the live screen the booth is about to take a photo, so it can
+  /// count down with it ([seconds] 0 just shows "Smile!").
+  Future<void> liveCountdown(int seconds) =>
+      _send('POST', '/live/countdown', {'seconds': seconds});
+
   Future<void> deleteEverything() =>
       _send('DELETE', '/data?confirm=everything');
 

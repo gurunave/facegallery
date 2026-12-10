@@ -43,6 +43,19 @@ const els = {
   viewerImg: $("viewer-img"),
   viewerPeopleWrap: $("viewer-people-wrap"),
   viewerPeople: $("viewer-people"),
+  viewerFav: $("viewer-fav"),
+  favsFilter: $("favs-filter"),
+  me: $("me"),
+  meButton: $("me-button"),
+  meImg: $("me-img"),
+  meCount: $("me-count"),
+  meBadge: $("me-badge"),
+  meForget: $("me-forget"),
+  nameForm: $("name-form"),
+  nameInput: $("name-input"),
+  nameNote: $("name-note"),
+  shareLink: $("share-link"),
+  toast: $("toast"),
 };
 
 const state = {
@@ -61,7 +74,37 @@ const state = {
   starred: false, // showing only the highlights the host starred
   downloads: true,
   locked: false,
+  favs: new Set(), // photo ids this guest hearted, kept on this phone
+  favMode: false, // showing only those
+  options: { guest_naming: true, favourites: true },
 };
+
+// ---- kept on this phone: who I am, what I've seen, my favourites -------------------------
+
+const FAVS_MAX = 200;
+function store(kind) {
+  return `fg:${kind}:${state.eventId}`;
+}
+function readStored(kind, fallback) {
+  try {
+    const raw = localStorage.getItem(store(kind));
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+function writeStored(kind, value) {
+  try {
+    if (value === null) localStorage.removeItem(store(kind));
+    else localStorage.setItem(store(kind), JSON.stringify(value));
+  } catch {
+    // private browsing or storage full: it just isn't remembered
+  }
+}
+function loadRemembered() {
+  state.mine = readStored("me", null);
+  state.favs = new Set(readStored("favs", []));
+}
 
 // ---- data -----------------------------------------------------------------
 
@@ -83,11 +126,18 @@ function withEvent(params) {
   return params;
 }
 
-function photosUrl(offset, limit = PAGE) {
-  const params = withEvent(new URLSearchParams({ limit, offset }));
+function filterParams(params) {
   for (const id of state.selected) params.append("person", id);
   if (state.starred) params.set("status", "starred");
-  return `/photos?${params}`;
+  if (state.favMode) {
+    params.set("ids", "true");
+    for (const id of state.favs) params.append("id", id);
+  }
+  return params;
+}
+
+function photosUrl(offset, limit = PAGE) {
+  return `/photos?${filterParams(withEvent(new URLSearchParams({ limit, offset })))}`;
 }
 
 async function getJson(url) {
@@ -119,6 +169,7 @@ async function loadPersons() {
   }
   if (changed) renderFaces();
   renderFilter();
+  renderMe();
 }
 
 /// Shows the current event's name. When the booth moves to another event,
@@ -129,10 +180,17 @@ async function loadEvent() {
   els.title.textContent = name;
   document.title = name;
   const changed = state.eventId !== null && state.eventId !== body.id;
+  const first = state.eventId === null;
   state.eventId = body.id;
+  if (first) {
+    loadRemembered();
+    renderFavs();
+  }
   if (changed) {
     state.selected = [];
-    state.mine = null;
+    state.favMode = false;
+    loadRemembered();
+    renderFavs();
     state.persons = new Map();
     state.personsLoaded = false;
     writeSelection();
@@ -238,7 +296,9 @@ function prependPhotos(list) {
 function tile(photo, arrived) {
   const li = document.createElement("li");
   li.dataset.id = photo.id;
+  li.style.setProperty("--ar", `${photo.width} / ${photo.height}`);
   if (arrived) li.className = "arrived";
+  if (state.favs.has(photo.id)) li.classList.add("fav");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "tile";
@@ -321,6 +381,8 @@ function faceButton(id, thumb, { pressed, showCount }) {
   const count = person ? `${person.photo_count} ${person.photo_count === 1 ? "photo" : "photos"}` : "";
   if (person?.name) {
     label.textContent = person.name;
+  } else if (id === state.mine) {
+    label.textContent = "You";
   } else {
     label.classList.add("unnamed");
     label.textContent = showCount ? count : "";
@@ -377,16 +439,20 @@ function applySelection() {
     b.setAttribute("aria-pressed", String(state.selected.includes(Number(b.dataset.id))));
   }
   renderFilter();
+  renderMe();
   resetPhotos();
 }
 
 function renderFilter() {
   const ids = state.selected;
-  els.filterbar.hidden = ids.length === 0 && !state.starred;
+  els.filterbar.hidden = ids.length === 0 && !state.starred && !state.favMode;
   els.highlights.setAttribute("aria-pressed", String(state.starred));
+  els.favsFilter.setAttribute("aria-pressed", String(state.favMode));
+  els.shareLink.hidden = ids.length === 0;
   if (!ids.length) {
-    if (state.starred) {
-      els.filterText.textContent = "Highlights";
+    if (state.starred || state.favMode) {
+      els.filterText.textContent = [state.favMode && "Your favourites", state.starred && "Highlights"]
+        .filter(Boolean).join(" · ");
       renderDownload();
     }
     return;
@@ -398,14 +464,14 @@ function renderFilter() {
   else if (!names.length) text = ids.length === 1 ? "Photos of this person" : `Photos of these ${ids.length} people together`;
   else text = `Photos ${ids.length > 1 ? "with" : "of"} ${joinNames(names, others)}`;
   if (state.starred) text = `Highlights: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  if (state.favMode) text = `Favourites: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
   els.filterText.textContent = text;
   renderDownload();
 }
 
 function renderDownload() {
-  const params = withEvent(new URLSearchParams());
-  for (const id of state.selected) params.append("person", id);
-  if (state.starred) params.set("status", "starred");
+  const params = filterParams(withEvent(new URLSearchParams()));
+  params.delete("ids");
   els.downloadAll.href = `/photos.zip?${params}`;
   els.downloadAll.hidden = state.total === 0 || !state.downloads;
   els.downloadAll.textContent = state.total > 1 ? `Download all ${state.total}` : "Download";
@@ -423,7 +489,11 @@ function renderMessage() {
     text = "Check that you're on the same Wi-Fi as the booth. We'll keep trying.";
     action = ["Try again", () => { state.failed = false; loadMore(); }];
   } else if (!state.loading && !state.photos.length) {
-    if (state.selected.length > 1) {
+    if (state.favMode) {
+      title = "No favourites yet";
+      text = "Open a photo and tap the heart to keep it here.";
+      action = ["Show all photos", () => { state.favMode = false; applySelection(); }];
+    } else if (state.selected.length > 1) {
       title = "No photos of them together yet";
       text = "Try fewer faces, or come back after a few more shots.";
       action = ["Show everyone", () => setSelection([])];
@@ -465,6 +535,8 @@ function showViewing() {
   els.viewerSave.setAttribute("download", `face-gallery-${photo.id}.jpg`);
   // Sharing needs a secure page (https); on a plain-http booth network only Save shows.
   els.viewerShare.hidden = !navigator.share;
+  els.viewerFav.hidden = !state.options.favourites;
+  renderViewerFav(photo);
   els.viewerPrev.disabled = state.viewing === 0;
   els.viewerNext.disabled = state.viewing >= state.total - 1 && state.viewing >= state.photos.length - 1;
 
@@ -539,6 +611,7 @@ new IntersectionObserver(
 
 els.clear.addEventListener("click", () => {
   state.starred = false;
+  state.favMode = false;
   setSelection([]);
 });
 els.highlights.addEventListener("click", () => {
@@ -571,6 +644,174 @@ els.viewerShare.addEventListener("click", async () => {
   }
 });
 
+// ---- me: remembered after a selfie, with a badge for new photos ----------------------------
+
+function viewingMine() {
+  return state.selected.length === 1 && state.selected[0] === state.mine && !state.favMode && !state.starred;
+}
+
+function renderMe() {
+  const person = state.mine != null ? state.persons.get(state.mine) : null;
+  if (state.mine != null && !person && state.personsLoaded && state.persons.size) {
+    // Their face was merged into someone else or deleted: a new selfie finds them again.
+    state.mine = null;
+    writeStored("me", null);
+  }
+  els.me.hidden = !person;
+  if (!person) {
+    els.nameForm.hidden = true;
+    return;
+  }
+  if (els.meImg.getAttribute("src") !== person.cover_url) els.meImg.src = person.cover_url;
+  const count = person.photo_count;
+  els.meCount.textContent = `${count} ${count === 1 ? "photo" : "photos"}`;
+  let seen = readStored("seen", null);
+  if (seen === null || viewingMine() || seen > count) {
+    seen = count;
+    writeStored("seen", count);
+  }
+  const fresh = count - seen;
+  els.meBadge.hidden = fresh <= 0;
+  els.meBadge.textContent = `${fresh} new`;
+  els.meButton.setAttribute("aria-pressed", String(viewingMine()));
+  els.meButton.setAttribute(
+    "aria-label",
+    `My photos, ${els.meCount.textContent}${fresh > 0 ? `, ${fresh} new` : ""}`,
+  );
+  els.nameForm.hidden = !state.options.guest_naming || Boolean(person.name) || Boolean(readStored(`named-${person.id}`, false));
+}
+
+els.meButton.addEventListener("click", () => {
+  if (state.mine == null) return;
+  state.favMode = false;
+  state.starred = false;
+  setSelection(viewingMine() ? [] : [state.mine]);
+});
+
+els.meForget.addEventListener("click", () => {
+  const wasMine = viewingMine();
+  writeStored("me", null);
+  writeStored("seen", null);
+  state.mine = null;
+  findNote("Forgotten on this phone. Take a selfie to find your photos again.");
+  renderFaces();
+  if (wasMine) setSelection([]);
+  else renderMe();
+});
+
+els.nameForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = state.mine;
+  const name = els.nameInput.value.trim();
+  if (id == null || !name) return;
+  els.nameNote.classList.remove("alert");
+  try {
+    const res = await fetch(`/persons/${id}/name`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(typeof data.detail === "string" ? data.detail : "That didn't work. Try again.");
+    }
+    writeStored(`named-${id}`, true);
+    els.nameInput.value = "";
+    els.nameForm.hidden = true;
+    toast("Thanks! Your name shows once the host approves it.");
+  } catch (err) {
+    els.nameNote.textContent = err.message || "That didn't work. Try again.";
+    els.nameNote.classList.add("alert");
+  }
+});
+
+// ---- favourites: hearts kept on this phone ---------------------------------------
+
+function renderFavs() {
+  const on = state.options.favourites;
+  els.favsFilter.hidden = !on || (state.favs.size === 0 && !state.favMode);
+  els.favsFilter.textContent = `♥ Favourites${state.favs.size ? ` (${state.favs.size})` : ""}`;
+}
+
+function renderViewerFav(photo) {
+  const on = Boolean(photo) && state.favs.has(photo.id);
+  els.viewerFav.setAttribute("aria-pressed", String(on));
+  els.viewerFav.setAttribute("aria-label", on ? "Remove from favourites" : "Add to favourites");
+}
+
+function toggleFav(photo) {
+  if (!photo) return;
+  if (state.favs.has(photo.id)) {
+    state.favs.delete(photo.id);
+  } else {
+    if (state.favs.size >= FAVS_MAX) {
+      toast(`You can keep up to ${FAVS_MAX} favourites.`);
+      return;
+    }
+    state.favs.add(photo.id);
+    toast("Added to your favourites");
+  }
+  writeStored("favs", [...state.favs]);
+  els.grid.querySelector(`li[data-id="${photo.id}"]`)?.classList.toggle("fav", state.favs.has(photo.id));
+  renderFavs();
+  renderViewerFav(photo);
+}
+
+els.viewerFav.addEventListener("click", () => toggleFav(state.photos[state.viewing]));
+els.favsFilter.addEventListener("click", () => {
+  state.favMode = !state.favMode;
+  applySelection();
+  renderFavs();
+});
+
+// ---- share a link to these people's photos -------------------------------------------
+
+els.shareLink.addEventListener("click", async () => {
+  const params = new URLSearchParams();
+  if (state.eventId) params.set("event", state.eventId);
+  for (const id of state.selected) params.append("person", id);
+  const url = `${location.origin}/?${params}`;
+  const title = els.filterText.textContent || document.title;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, url });
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+    }
+  }
+  toast((await copyText(url)) ? "Link copied. Paste it in a chat." : url, 8000);
+});
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the old way
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+
+let toastTimer = null;
+function toast(text, ms = 2600) {
+  els.toast.textContent = text;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, ms);
+}
+
 // ---- find me by selfie -----------------------------------------------------
 
 function findNote(text, alert = false) {
@@ -593,8 +834,11 @@ els.findInput.addEventListener("change", async () => {
     const { person_id: id, faces_found: faces } = await res.json();
     if (id != null) {
       state.mine = id;
-      findNote("Here are your photos. Tap more faces to find photos of you with them.");
+      writeStored("me", id);
+      findNote("Here are your photos. We'll remember you on this phone. Tap more faces to find photos of you with them.");
+      state.favMode = false;
       setSelection([id]);
+      renderMe();
     } else if (faces === 0) {
       findNote("We couldn't see a face in that photo. Try again facing the camera.", true);
     } else {
@@ -625,6 +869,15 @@ function checkAccess() {
 
 function applyAccess(access) {
   state.downloads = access.downloads;
+  state.options = { guest_naming: access.guest_naming !== false, favourites: access.favourites !== false };
+  if (access.theme) document.body.dataset.theme = access.theme;
+  if (access.layout) document.body.dataset.layout = access.layout;
+  if (!state.options.favourites && state.favMode) {
+    state.favMode = false;
+    if (!state.locked) applySelection();
+  }
+  renderFavs();
+  renderMe();
   const wasLocked = state.locked;
   state.locked = access.gallery !== "open";
   els.gate.hidden = !state.locked;

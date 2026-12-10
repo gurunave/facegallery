@@ -208,6 +208,7 @@ async function loadOverview() {
     ["Waiting for approval", stats.pending, stats.pending > 0],
     ["Hidden", stats.hidden],
     ["Starred", stats.starred],
+    ["Names from guests", stats.name_suggestions, stats.name_suggestions > 0],
     ["People", stats.people],
     ["Events", stats.events],
     ["Last photo", when(stats.last_upload)],
@@ -598,6 +599,10 @@ async function fillAccess() {
   f.gallery_pin.value = c.gallery_pin;
   f.gallery_expires_at.value = localInput(c.gallery_expires_at);
   f.downloads_enabled.checked = c.downloads_enabled;
+  f.gallery_theme.value = c.gallery_theme;
+  f.gallery_layout.value = c.gallery_layout;
+  f.guest_naming.checked = c.guest_naming;
+  f.favourites_enabled.checked = c.favourites_enabled;
   renderExpiryNote();
 }
 
@@ -623,6 +628,10 @@ $("access-form").addEventListener("submit", async (e) => {
     closed_message: f.closed_message.value,
     gallery_pin: f.gallery_pin.value,
     downloads_enabled: f.downloads_enabled.checked,
+    gallery_theme: f.gallery_theme.value,
+    gallery_layout: f.gallery_layout.value,
+    guest_naming: f.guest_naming.checked,
+    favourites_enabled: f.favourites_enabled.checked,
   };
   if (expiry) changes.gallery_expires_at = new Date(expiry).toISOString();
   else changes.clear_expiry = true;
@@ -642,6 +651,8 @@ async function fillLive() {
   f.live_theme.value = c.live_theme;
   f.live_title.value = c.live_title;
   f.live_message.value = c.live_message;
+  f.live_layout.value = c.live_layout;
+  for (const key of ["live_names", "live_motion", "live_counter", "live_countdown"]) f[key].checked = c[key];
 }
 
 $("live-form").addEventListener("submit", async (e) => {
@@ -657,6 +668,11 @@ $("live-form").addEventListener("submit", async (e) => {
         live_theme: f.live_theme.value,
         live_title: f.live_title.value,
         live_message: f.live_message.value,
+        live_layout: f.live_layout.value,
+        live_names: f.live_names.checked,
+        live_motion: f.live_motion.checked,
+        live_counter: f.live_counter.checked,
+        live_countdown: f.live_countdown.checked,
       },
       e.target,
     );
@@ -671,6 +687,45 @@ async function loadPeople() {
   state.people = (await api(`/persons?${params}`)).body;
   state.selectedPeople = state.selectedPeople.filter((id) => state.people.some((p) => p.id === id));
   renderPeople();
+  await loadSuggestions();
+}
+
+async function loadSuggestions() {
+  const all = (await api("/admin/name-suggestions")).body;
+  const list = all.filter((s) => !state.peopleEvent || s.event_id === state.peopleEvent);
+  $("suggestions-card").hidden = list.length === 0;
+  $("suggestions").replaceChildren(
+    ...list.map((s) => {
+      const li = document.createElement("li");
+      li.className = "row suggestion";
+      const img = document.createElement("img");
+      img.src = s.cover_url;
+      img.alt = "";
+      img.className = "suggestion-face";
+      const text = document.createElement("div");
+      text.className = "grow";
+      const name = document.createElement("strong");
+      name.textContent = s.name;
+      const meta = document.createElement("p");
+      meta.className = "row-meta";
+      meta.textContent = s.current_name ? `Now named ${s.current_name}` : `Person ${s.person_id}, no name yet`;
+      text.append(name, meta);
+      li.append(
+        img,
+        text,
+        button("Approve", "button button-small", async () => {
+          await api(`/admin/name-suggestions/${s.id}/approve`, { method: "POST" });
+          toast(`Named ${s.name}`);
+          await loadPeople();
+        }),
+        button("Reject", "text-button", async () => {
+          await api(`/admin/name-suggestions/${s.id}`, { method: "DELETE" });
+          await loadSuggestions();
+        }),
+      );
+      return li;
+    }),
+  );
 }
 
 function personLabel(p) {

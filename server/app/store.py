@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Names guests typed for their own face, waiting for an admin to approve them.
+CREATE TABLE IF NOT EXISTS name_suggestions (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (person_id, name)
+);
 """
 
 INDEXES = """
@@ -177,6 +185,7 @@ class Store:
             "hidden": one("SELECT COUNT(*) FROM photos WHERE hidden = 1 AND pending = 0"),
             "pending": one("SELECT COUNT(*) FROM photos WHERE pending = 1"),
             "starred": one("SELECT COUNT(*) FROM photos WHERE starred = 1"),
+            "name_suggestions": one("SELECT COUNT(*) FROM name_suggestions"),
             "people": one("SELECT COUNT(DISTINCT person_id) FROM faces"),
             "events": one("SELECT COUNT(*) FROM events"),
             "last_upload": one("SELECT MAX(created_at) FROM photos"),
@@ -354,7 +363,48 @@ class Store:
 
     def rename_person(self, person_id: int, name: str | None) -> None:
         self.db.execute("UPDATE persons SET name = ? WHERE id = ?", (name, person_id))
+        if name:  # named by the host: guests' suggestions are settled
+            self.db.execute("DELETE FROM name_suggestions WHERE person_id = ?", (person_id,))
         self.db.commit()
+
+    # ---- names guests suggest -------------------------------------------
+    def suggest_name(self, person_id: int, name: str) -> None:
+        with self.lock:
+            self.db.execute(
+                "INSERT OR IGNORE INTO name_suggestions (person_id, name, created_at) VALUES (?, ?, ?)",
+                (person_id, name, _now()),
+            )
+            self.db.commit()
+
+    def count_name_suggestions(self, person_id: int) -> int:
+        return self.db.execute(
+            "SELECT COUNT(*) FROM name_suggestions WHERE person_id = ?", (person_id,)
+        ).fetchone()[0]
+
+    def list_name_suggestions(self) -> list[sqlite3.Row]:
+        return self.db.execute(
+            "SELECT s.id, s.person_id, s.name, s.created_at, pe.name AS current_name, pe.event_id"
+            " FROM name_suggestions s JOIN persons pe ON pe.id = s.person_id ORDER BY s.id"
+        ).fetchall()
+
+    def get_name_suggestion(self, suggestion_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM name_suggestions WHERE id = ?", (suggestion_id,)).fetchone()
+
+    def approve_name_suggestion(self, suggestion_id: int) -> int | None:
+        """Names the person and drops every suggestion for them. Returns the person id."""
+        with self.lock:
+            row = self.get_name_suggestion(suggestion_id)
+            if row is None:
+                return None
+            self.db.execute("UPDATE persons SET name = ? WHERE id = ?", (row["name"], row["person_id"]))
+            self.db.execute("DELETE FROM name_suggestions WHERE person_id = ?", (row["person_id"],))
+            self.db.commit()
+            return row["person_id"]
+
+    def delete_name_suggestion(self, suggestion_id: int) -> bool:
+        cur = self.db.execute("DELETE FROM name_suggestions WHERE id = ?", (suggestion_id,))
+        self.db.commit()
+        return cur.rowcount > 0
 
     def merge_persons(self, source_id: int, target_id: int) -> None:
         """Move all of source's faces to target. Target keeps its name, or takes source's if it has none."""
@@ -445,12 +495,13 @@ class Store:
         event_id: int | None = None,
         include_hidden: bool = False,
         status: str | None = None,
+        photo_ids: list[int] | None = None,
     ) -> list[sqlite3.Row]:
         """Newest first. With person_ids, only photos that include every one of those people.
 
         status narrows further: "starred", "pending" or "hidden" (hidden by an admin, not pending).
         """
-        where, params = self._photo_filter(person_ids, event_id, include_hidden, status)
+        where, params = self._photo_filter(person_ids, event_id, include_hidden, status, photo_ids)
         return self.db.execute(
             f"SELECT p.* FROM photos p {where} ORDER BY p.id DESC LIMIT ? OFFSET ?", (*params, limit, offset)
         ).fetchall()
@@ -461,15 +512,25 @@ class Store:
         event_id: int | None = None,
         include_hidden: bool = False,
         status: str | None = None,
+        photo_ids: list[int] | None = None,
     ) -> int:
-        where, params = self._photo_filter(person_ids, event_id, include_hidden, status)
+        where, params = self._photo_filter(person_ids, event_id, include_hidden, status, photo_ids)
         return self.db.execute(f"SELECT COUNT(*) FROM photos p {where}", params).fetchone()[0]
 
     @staticmethod
     def _photo_filter(
-        person_ids: list[int] | None, event_id: int | None, include_hidden: bool, status: str | None = None
+        person_ids: list[int] | None,
+        event_id: int | None,
+        include_hidden: bool,
+        status: str | None = None,
+        photo_ids: list[int] | None = None,
     ) -> tuple[str, tuple]:
         conds, params = [], []
+        if photo_ids is not None:
+            # Only these photos (a guest's favourites); an empty list matches nothing.
+            wanted = sorted(set(photo_ids))
+            conds.append(f"p.id IN ({','.join('?' * len(wanted))})" if wanted else "0")
+            params += wanted
         if status == "starred":
             conds.append("p.starred = 1")
         elif status == "pending":

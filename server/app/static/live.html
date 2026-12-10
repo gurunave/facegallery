@@ -67,7 +67,7 @@
   <header class="theme">
     <p class="theme-kicker" id="kicker">
       <svg class="sprig" viewBox="0 0 40 24" aria-hidden="true"><use href="#holly"/></svg>
-      Merry Christmas
+      <span id="kicker-text">Merry Christmas</span>
       <svg class="sprig flip" viewBox="0 0 40 24" aria-hidden="true"><use href="#holly"/></svg>
     </p>
     <h1 class="theme-title" id="theme-title">Attitude of <em>Gratitude</em></h1>
@@ -76,6 +76,7 @@
   <main class="stage" aria-live="polite">
     <img class="shot" id="shot-a" alt="">
     <img class="shot" id="shot-b" alt="">
+    <div class="mosaic" id="mosaic" aria-hidden="true"></div>
     <div class="waiting" id="waiting" hidden>
       <div class="waiting-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.6L21.5 9l-5.3 4.4 1.7 6.9L12 16.6 6.1 20.3l1.7-6.9L2.5 9l6.9-.4z"/></svg>
@@ -95,6 +96,8 @@
       <p class="event" id="event">Face Gallery</p>
       <p class="thanks" id="thanks">Grateful for every smile today</p>
       <p class="tag" id="tag" hidden><span aria-hidden="true">✦</span> Just taken</p>
+      <p class="names" id="names" hidden></p>
+      <p class="counter" id="counter" hidden></p>
     </div>
     <aside class="code" aria-label="Scan to find your photos">
       <span class="ribbon" aria-hidden="true"></span>
@@ -106,6 +109,14 @@
       </div>
     </aside>
   </footer>
+
+  <div class="countdown" id="countdown" hidden aria-live="assertive">
+    <span class="countdown-num" id="countdown-num"></span>
+  </div>
+  <p class="offline" id="offline" hidden role="status">Reconnecting…</p>
+  <button type="button" class="fullscreen" id="fullscreen" aria-label="Full screen" title="Full screen (F)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+  </button>
 
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="holly" viewBox="0 0 40 24">

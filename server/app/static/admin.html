@@ -142,6 +142,32 @@
           <input type="checkbox" name="downloads_enabled">
           <span>Guests can download photos (single photos and ZIP)</span>
         </label>
+        <h3>Look and extras</h3>
+        <label class="field">
+          <span>Theme</span>
+          <select name="gallery_theme">
+            <option value="classic">Classic (follows the phone's light or dark mode)</option>
+            <option value="midnight">Midnight (dark)</option>
+            <option value="festive">Festive (cream, pine and cranberry)</option>
+            <option value="blush">Blush (soft rose)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Photo layout</span>
+          <select name="gallery_layout">
+            <option value="grid">Grid of squares</option>
+            <option value="masonry">Masonry (photos keep their shape)</option>
+            <option value="feed">Feed (one big photo at a time)</option>
+          </select>
+        </label>
+        <label class="switch">
+          <input type="checkbox" name="guest_naming">
+          <span>Guests can add their name to their face (you approve it under People)</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" name="favourites_enabled">
+          <span>Guests can heart photos and keep favourites on their phone</span>
+        </label>
         <div class="form-actions">
           <button class="button" type="submit">Save</button>
           <span class="saved" aria-live="polite"></span>
@@ -179,8 +205,36 @@
           <span>Theme</span>
           <select name="live_theme">
             <option value="christmas">Christmas</option>
+            <option value="gold">Gold (black tie)</option>
+            <option value="party">Party (neon)</option>
+            <option value="bright">Bright (daylight)</option>
             <option value="plain">Plain</option>
           </select>
+        </label>
+        <label class="field">
+          <span>Layout</span>
+          <select name="live_layout">
+            <option value="mixed">Mixed: single photos with a photo wall now and then</option>
+            <option value="single">One photo at a time</option>
+            <option value="mosaic">Photo wall</option>
+          </select>
+          <small>New photos always show on their own first.</small>
+        </label>
+        <label class="switch">
+          <input type="checkbox" name="live_names">
+          <span>Show the names of people in each photo</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" name="live_motion">
+          <span>Slow zoom on each photo</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" name="live_counter">
+          <span>Show how many photos have been taken</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" name="live_countdown">
+          <span>Count down on screen when the booth takes a photo</span>
         </label>
         <label class="field">
           <span>Title</span>
@@ -227,6 +281,11 @@
           <button type="button" class="button button-small" id="merge-go">Merge</button>
           <button type="button" class="text-button" id="merge-clear">Clear</button>
         </div>
+      </div>
+      <div class="card" id="suggestions-card" hidden>
+        <h2>Names from guests</h2>
+        <p class="muted">Guests typed these for their own face. Approve to show the name in the gallery.</p>
+        <ul class="rows" id="suggestions"></ul>
       </div>
       <p class="muted">Tick two or more people who are the same person to merge them.</p>
       <ul class="people-grid" id="people-grid"></ul>

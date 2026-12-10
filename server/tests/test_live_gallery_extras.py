@@ -1,0 +1,146 @@
+"""Live screen extras (countdown, counter, screen-size copies) and guest extras (names, favourites)."""
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from tests.conftest import identity, make_jpeg
+
+RED, GREEN, BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
+PIN = {"X-Admin-Pin": "2468"}
+
+
+@pytest.fixture
+def pinned(tmp_path, engine):
+    app = create_app(Settings(data_dir=tmp_path, admin_pin="2468"), engine=engine)
+    with TestClient(app) as c:
+        yield c
+
+
+def post(client, colour):
+    r = client.post("/photos", files={"file": ("p.png", make_jpeg(colour), "image/png")}, headers=PIN)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def configure(client, **changes):
+    r = client.put("/admin/settings", json=changes, headers=PIN)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+# ---- settings -----------------------------------------------------------------------
+def test_new_looks_are_saved_and_reach_the_pages(pinned):
+    configure(pinned, live_theme="party", live_layout="mosaic", live_names=False,
+              gallery_theme="midnight", gallery_layout="masonry", guest_naming=False, favourites_enabled=False)
+    live = pinned.get("/live/config").json()
+    assert (live["theme"], live["layout"], live["names"]) == ("party", "mosaic", False)
+    assert live["motion"] and live["counter"] and live["countdown"]
+    access = pinned.get("/access").json()
+    assert (access["theme"], access["layout"]) == ("midnight", "masonry")
+    assert access["guest_naming"] is False and access["favourites"] is False
+
+
+def test_unknown_looks_are_refused(pinned):
+    for key, value in [("live_theme", "disco"), ("live_layout", "grid"), ("gallery_theme", "neon"), ("gallery_layout", "list")]:
+        assert pinned.put("/admin/settings", json={key: value}, headers=PIN).status_code == 422
+
+
+# ---- live screen ----------------------------------------------------------------------
+def test_countdown_needs_the_admin_pin_and_reaches_the_live_screen(pinned):
+    assert pinned.get("/live/pulse").json()["countdown"] is None
+    assert pinned.post("/live/countdown", json={"seconds": 3}).status_code == 401
+    assert pinned.post("/live/countdown", json={"seconds": 30}, headers=PIN).status_code == 422
+    assert pinned.post("/live/countdown", json={"seconds": 3}, headers=PIN).status_code == 204
+    shot = pinned.get("/live/pulse").json()["countdown"]
+    assert shot["id"] == 1 and 2000 < shot["ends_in_ms"] <= 3000
+    configure(pinned, live_countdown=False)
+    assert pinned.get("/live/pulse").json()["countdown"] is None
+
+
+def test_counter_counts_visible_photos_of_the_current_event(pinned):
+    for colour in (RED, GREEN, BLUE):
+        post(pinned, colour)
+    assert pinned.get("/live/pulse").json()["total"] == 3
+    first = pinned.get("/photos").json()[-1]
+    pinned.patch(f"/photos/{first['id']}", json={"hidden": True}, headers=PIN)
+    assert pinned.get("/live/pulse").json()["total"] == 2
+    configure(pinned, live_starred_only=True)
+    assert pinned.get("/live/pulse").json()["total"] == 0
+
+
+def test_pulse_follows_the_live_screen_access(pinned):
+    configure(pinned, live_enabled=False)
+    assert pinned.get("/live/pulse").status_code == 403
+    configure(pinned, live_enabled=True, live_pin="1111")
+    pinned.cookies.clear()
+    assert pinned.get("/live/pulse").status_code == 403
+    assert pinned.post("/access", json={"pin": "1111", "scope": "live"}).status_code == 204
+    assert pinned.get("/live/pulse").status_code == 200
+
+
+def test_screen_copy_is_bigger_than_the_grid_copy_and_goes_with_the_photo(pinned, tmp_path):
+    photo = post(pinned, RED)
+    screen = pinned.get(f"/photos/{photo['id']}/preview?size=screen")
+    assert screen.status_code == 200 and screen.headers["content-type"] == "image/jpeg"
+    assert (tmp_path / "thumbs" / f"screen-{photo['id']}.jpg").exists()
+    assert pinned.get(f"/photos/{photo['id']}/preview?size=huge").status_code == 422
+    pinned.delete(f"/photos/{photo['id']}", headers=PIN)
+    assert not (tmp_path / "thumbs" / f"screen-{photo['id']}.jpg").exists()
+
+
+# ---- favourites -------------------------------------------------------------------------
+def test_photos_can_be_listed_and_zipped_by_id(pinned):
+    ids = [post(pinned, c)["id"] for c in (RED, GREEN, BLUE)]
+    r = pinned.get("/photos", params=[("id", ids[0]), ("id", ids[2])])
+    assert [p["id"] for p in r.json()] == [ids[2], ids[0]] and r.headers["X-Total-Count"] == "2"
+    # An empty favourites list shows nothing, not everything.
+    assert pinned.get("/photos?ids=true").json() == []
+    z = pinned.get("/photos.zip", params=[("id", ids[1])])
+    assert z.status_code == 200 and z.headers["content-type"] == "application/zip"
+
+
+# ---- guests name themselves ----------------------------------------------------------
+def test_guest_name_waits_for_approval(pinned, engine):
+    engine.register(RED, [identity(1)])
+    photo = post(pinned, RED)
+    person = photo["faces"][0]["person_id"]
+    assert pinned.post(f"/persons/{person}/name", json={"name": "  Priya   K "}).status_code == 204
+    assert pinned.post(f"/persons/{person}/name", json={"name": "Priya K"}).status_code == 204  # same name once
+    assert pinned.get("/persons").json()[0]["name"] is None
+    assert pinned.get("/admin/name-suggestions").status_code == 401
+    suggestions = pinned.get("/admin/name-suggestions", headers=PIN).json()
+    assert [s["name"] for s in suggestions] == ["Priya K"]
+    assert pinned.get("/admin/stats", headers=PIN).json()["name_suggestions"] == 1
+    r = pinned.post(f"/admin/name-suggestions/{suggestions[0]['id']}/approve", headers=PIN)
+    assert r.status_code == 200 and r.json()["name"] == "Priya K"
+    assert pinned.get("/admin/name-suggestions", headers=PIN).json() == []
+    # Named now: no more suggestions.
+    assert pinned.post(f"/persons/{person}/name", json={"name": "Someone"}).status_code == 409
+
+
+def test_guest_names_can_be_rejected_limited_and_turned_off(pinned, engine):
+    engine.register(RED, [identity(1)])
+    person = post(pinned, RED)["faces"][0]["person_id"]
+    for i in range(5):
+        assert pinned.post(f"/persons/{person}/name", json={"name": f"Name {i}"}).status_code == 204
+    assert pinned.post(f"/persons/{person}/name", json={"name": "One more"}).status_code == 429
+    first = pinned.get("/admin/name-suggestions", headers=PIN).json()[0]
+    assert pinned.delete(f"/admin/name-suggestions/{first['id']}", headers=PIN).status_code == 204
+    assert len(pinned.get("/admin/name-suggestions", headers=PIN).json()) == 4
+    # The host naming them settles the rest.
+    pinned.patch(f"/persons/{person}", json={"name": "Arjun"}, headers=PIN)
+    assert pinned.get("/admin/name-suggestions", headers=PIN).json() == []
+    configure(pinned, guest_naming=False)
+    engine.register(GREEN, [identity(2)])
+    other = post(pinned, GREEN)["faces"][0]["person_id"]
+    assert pinned.post(f"/persons/{other}/name", json={"name": "X"}).status_code == 403
+    assert pinned.post("/persons/9999/name", json={"name": "X"}).status_code in (403, 404)
+
+
+def test_suggestions_go_when_the_person_is_deleted(pinned, engine):
+    engine.register(RED, [identity(1)])
+    person = post(pinned, RED)["faces"][0]["person_id"]
+    pinned.post(f"/persons/{person}/name", json={"name": "Meera"})
+    pinned.delete(f"/persons/{person}", headers=PIN)
+    assert pinned.get("/admin/name-suggestions", headers=PIN).json() == []

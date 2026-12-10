@@ -125,7 +125,8 @@ body {
 }
 
 /* ---- side decorations (kept to the outer edges, behind the photo) ----- */
-.deco { position: fixed; z-index: 0; pointer-events: none; width: 15vw; }
+.deco { position: fixed; z-index: 0; pointer-events: none; width: 15vw; transition: opacity 900ms ease; }
+body.walling .deco { opacity: 0; }
 .deco-left { left: 3vw; top: 26vh; height: 54vh; }
 .deco-left svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1.5vmin 3vmin rgba(0, 0, 0, 0.45)); }
 .tree-lights circle { animation: twinkle-soft 2.8s ease-in-out infinite; }
@@ -294,18 +295,244 @@ body {
 .live-pin p { margin: 0; color: #f3b3ab; min-height: 1.4em; }
 body.asking { cursor: auto; }
 
-/* ---- plain theme: no Christmas decorations ---- */
+/* ---- slow zoom while a photo is up ---------------------------------- */
+body.motion .shot.on { animation: drift var(--show, 8s) ease-out both; }
+body.motion .shot[data-drift="1"] { transform-origin: 30% 40%; }
+body.motion .shot[data-drift="2"] { transform-origin: 70% 35%; }
+body.motion .shot[data-drift="3"] { transform-origin: 50% 70%; }
+@keyframes drift {
+  from { transform: scale(0.94); }
+  to { transform: scale(1); }
+}
+
+/* ---- a wall of photos ------------------------------------------------- */
+.mosaic {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 1.6vmin;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 900ms ease;
+}
+.mosaic.on { opacity: 1; }
+.mosaic[data-count="4"] { grid-template-columns: repeat(2, 1fr); }
+.mosaic[data-count="5"] .cell:first-child { grid-row: span 2; }
+@media (orientation: portrait) {
+  .mosaic { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(3, 1fr); }
+  .mosaic[data-count="4"] { grid-template-rows: repeat(2, 1fr); }
+}
+.cell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.4vmin;
+  background: rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 0 0.3vmin var(--frame, rgba(226, 189, 114, 0.7)), 0 1.4vmin 3vmin rgba(0, 0, 0, 0.45);
+}
+.cell img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.06);
+  transition: opacity 1s ease, transform 8s ease-out;
+}
+.cell img.on { opacity: 1; transform: scale(1); }
+
+/* ---- names and counter under the event name --------------------------- */
+.names {
+  margin-top: 1.2vmin !important;
+  font: 600 clamp(16px, 2.3vmin, 32px)/1.25 "Figtree", sans-serif;
+  color: var(--gold);
+}
+.names::before { content: "✦ "; opacity: 0.8; }
+.names[hidden], .counter[hidden] { display: none; }
+.tag:not([hidden]) + .names { display: inline-block; margin-left: 1.2vmin !important; }
+.counter {
+  margin-top: 1vmin !important;
+  font-size: clamp(12px, 1.6vmin, 20px);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the booth's countdown ------------------------------------------- */
+.countdown {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.7));
+  pointer-events: none;
+}
+.countdown[hidden] { display: none; }
+.countdown-num {
+  font: 500 clamp(120px, 38vmin, 520px)/1 "Literata", Georgia, serif;
+  color: var(--gold);
+  text-shadow: 0 0 6vmin rgba(0, 0, 0, 0.5), 0 0 4vmin var(--glow, rgba(226, 189, 114, 0.6));
+  animation: pop 1s ease-out both;
+}
+.countdown.smile .countdown-num { font-size: clamp(80px, 22vmin, 300px); font-style: italic; animation-duration: 1.6s; }
+@keyframes pop {
+  0% { transform: scale(1.5); opacity: 0; }
+  20% { transform: scale(1); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: scale(0.92); opacity: 0.2; }
+}
+
+/* ---- kiosk bits -------------------------------------------------------- */
+.offline {
+  position: fixed;
+  top: 2vmin; left: 2vmin;
+  z-index: 6;
+  margin: 0;
+  padding: 0.6em 1.2em;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-weight: 600;
+  font-size: clamp(13px, 1.6vmin, 20px);
+}
+.offline[hidden] { display: none; }
+.offline::before {
+  content: ""; display: inline-block; width: 0.6em; height: 0.6em; margin-right: 0.6em;
+  border-radius: 50%; background: #f0a63c; animation: twinkle-soft 1.2s ease-in-out infinite;
+}
+.fullscreen {
+  position: fixed;
+  top: 2vmin; right: 2vmin;
+  z-index: 6;
+  width: 44px; height: 44px;
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.fullscreen svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.fullscreen[hidden] { display: none; }
+body.awake { cursor: auto; }
+body.awake .fullscreen, .fullscreen:focus-visible { opacity: 1; }
+
+/* ---- themes ----------------------------------------------------------- */
+/* Every theme but Christmas drops the tree, lights, baubles and ribbon. */
+body:not(.theme-christmas) .lights,
+body:not(.theme-christmas) .deco,
+body:not(.theme-christmas) .sprig,
+body:not(.theme-christmas) .ribbon { display: none; }
+
+/* plain: no decorations at all */
 body.theme-plain {
   background: radial-gradient(ellipse 120% 90% at 50% 50%, #1b2420 40%, #0d1210 100%);
 }
 body.theme-plain .snow,
-body.theme-plain .lights,
-body.theme-plain .deco,
-body.theme-plain .theme-kicker,
-body.theme-plain .ribbon { display: none; }
+body.theme-plain .theme-kicker { display: none; }
+
+/* gold: black tie, warm gold, drifting gold sparkles */
+body.theme-gold {
+  --gold: #e6c378;
+  --gold-deep: #a8823a;
+  --cranberry: #1a1a1a;
+  --cranberry-deep: #000;
+  --on-backdrop: #f6efe1;
+  --soft: #bfb39b;
+  --paper: #fbf7ee;
+  --ink: #1a1712;
+  --muted: #6d6556;
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 40%, rgba(230, 195, 120, 0.12), transparent 70%),
+    linear-gradient(180deg, #121110 0%, #070707 100%);
+}
+body.theme-gold .snow { filter: sepia(1) saturate(4) hue-rotate(-8deg); opacity: 0.55; }
+body.theme-gold .snow::before, body.theme-gold .snow::after { animation-direction: reverse; animation-duration: 40s; }
+body.theme-gold .theme-title { font-weight: 300; letter-spacing: 0.01em; }
+body.theme-gold .theme-kicker::before, body.theme-gold .theme-kicker::after {
+  content: ""; width: 7vmin; height: 1px; background: linear-gradient(90deg, transparent, var(--gold));
+}
+body.theme-gold .theme-kicker::after { transform: scaleX(-1); }
+body.theme-gold .shot { filter: drop-shadow(0 0 0.35vmin rgba(230, 195, 120, 0.95)) drop-shadow(0 2vmin 4vmin rgba(0, 0, 0, 0.7)); }
+body.theme-gold .tag { color: var(--gold); }
+body.theme-gold .code { box-shadow: 0 0 0 0.25vmin var(--gold), 0 0 0 1.1vmin #070707, 0 0 0 1.25vmin var(--gold-deep), 0 1.6vmin 4vmin rgba(0, 0, 0, 0.6); }
+
+/* party: neon on deep violet, glowing blobs that drift */
+body.theme-party {
+  --gold: #ff5fc8;
+  --gold-deep: #c2188f;
+  --cranberry: #19d3e6;
+  --cranberry-deep: #0d8fa0;
+  --on-backdrop: #fbf1ff;
+  --soft: #cdb6e6;
+  --paper: #fff;
+  --ink: #26103d;
+  --muted: #6a5585;
+  --frame: rgba(255, 95, 200, 0.85);
+  --glow: rgba(255, 95, 200, 0.8);
+  background: #1a0b2e;
+}
+body.theme-party .snow { display: none; }
+body.theme-party::before, body.theme-party::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  width: 70vmax; height: 70vmax;
+  border-radius: 50%;
+  filter: blur(9vmax);
+  opacity: 0.55;
+  pointer-events: none;
+  animation: float 18s ease-in-out infinite alternate;
+}
+body.theme-party::before { background: #8a2be2; top: -30vmax; left: -20vmax; }
+body.theme-party::after { background: #ff2f92; bottom: -35vmax; right: -25vmax; animation-delay: -9s; }
+@keyframes float { to { transform: translate(12vmax, 8vmax) scale(1.15); } }
+body.theme-party .theme-title { font-family: "Figtree", sans-serif; font-weight: 800; letter-spacing: -0.02em; text-transform: uppercase; }
+body.theme-party .theme-title em { font-style: normal; color: var(--cranberry); text-shadow: 0 0 2vmin rgba(25, 211, 230, 0.8); }
+body.theme-party .theme-kicker { color: var(--cranberry); }
+body.theme-party .shot { filter: drop-shadow(0 0 0.5vmin #ff5fc8) drop-shadow(0 0 2.4vmin rgba(255, 95, 200, 0.55)); }
+body.theme-party .tag { color: #10202a; box-shadow: 0 0 2vmin rgba(25, 211, 230, 0.7); }
+body.theme-party .tag span { color: #10202a; }
+body.theme-party .code { box-shadow: 0 0 0 0.35vmin var(--gold), 0 0 3vmin rgba(255, 95, 200, 0.6); }
+
+/* bright: daylight, white card frames, coral accent */
+body.theme-bright {
+  --gold: #e8614a;
+  --gold-deep: #c4442f;
+  --cranberry: #e8614a;
+  --cranberry-deep: #c4442f;
+  --on-backdrop: #2a2622;
+  --soft: #7a6f66;
+  --paper: #ffffff;
+  --ink: #2a2622;
+  --muted: #7a6f66;
+  --frame: #ffffff;
+  --glow: rgba(255, 255, 255, 0.9);
+  color-scheme: light;
+  background:
+    radial-gradient(circle at 15% 20%, #ffe3d6 0, transparent 40%),
+    radial-gradient(circle at 85% 80%, #d9f0ea 0, transparent 45%),
+    #fbf7f1;
+}
+body.theme-bright .snow { display: none; }
+body.theme-bright .theme-title { text-shadow: none; }
+body.theme-bright .shot { filter: drop-shadow(0 0 0.8vmin #fff) drop-shadow(0 0 0.8vmin #fff) drop-shadow(0 1.6vmin 3vmin rgba(60, 40, 20, 0.25)); }
+body.theme-bright .cell { box-shadow: 0 0 0 0.8vmin #fff, 0 1.4vmin 3vmin rgba(60, 40, 20, 0.2); }
+body.theme-bright .code { box-shadow: 0 1.6vmin 4vmin rgba(60, 40, 20, 0.18); }
+body.theme-bright .countdown { background: radial-gradient(circle, rgba(255, 255, 255, 0.4), rgba(251, 247, 241, 0.85)); }
+body.theme-bright .live-pin input { background: #fff; }
+body.theme-bright .waiting-mark svg { filter: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .shot { transition: opacity 300ms linear; transform: none; }
-  .waiting-mark, .bulb, .snow::before, .snow::after, .hang, .tree-lights circle { animation: none; }
+  .waiting-mark, .bulb, .snow::before, .snow::after, .hang, .tree-lights circle,
+  body.theme-party::before, body.theme-party::after, .countdown-num { animation: none; }
+  .cell img { transition: opacity 300ms linear; transform: none; }
   .thanks { transition: none; }
 }
