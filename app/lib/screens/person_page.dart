@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/loader.dart';
 import '../widgets/net_image.dart';
 import '../widgets/pebble.dart';
+import '../widgets/person_picker.dart';
 import '../widgets/photo_grid.dart';
 
 /// All photos of one person; the name can be changed from here, and the
@@ -121,6 +122,72 @@ class _PersonPageState extends State<PersonPage> {
     }
   }
 
+  Future<void> _merge(Person person) async {
+    List<Person> others;
+    try {
+      others = (await widget.api.persons())
+          .where((x) => x.id != person.id)
+          .toList();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text("People didn't load. $e")));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final pick = await showPersonPicker(
+      context,
+      api: widget.api,
+      title: 'Same person as…',
+      subtitle: 'When the same person was found twice. Their photos are put together.',
+      faceUrl: person.coverUrl,
+      people: others,
+    );
+    final into = pick?.personId;
+    if (into == null || !mounted) return;
+    final target = others.firstWhere((x) => x.id == into);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          'Put ${person.displayName} together with ${target.displayName}?',
+        ),
+        content: Text(
+          'All ${person.photoCount == 1 ? 'the photo' : '${person.photoCount} photos'} of '
+          '${person.displayName} move to ${target.displayName}'
+          '${target.name == null && person.name != null ? ', who takes the name ${person.name}' : ''}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Merge'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final merged = await widget.api.mergePerson(person.id, into: into);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<bool>(
+          builder: (_) => PersonPage(api: widget.api, personId: merged.id),
+        ),
+        result: true,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text("They weren't merged. $e")));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -203,6 +270,21 @@ class _PersonPageState extends State<PersonPage> {
                                     size: 18,
                                   ),
                                   label: const Text('Delete person'),
+                                ),
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    minimumSize: const Size(0, 36),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () => _merge(person),
+                                  icon: const Icon(
+                                    Icons.merge_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Same person as…'),
                                 ),
                               ],
                             ),
