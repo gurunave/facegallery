@@ -1,6 +1,6 @@
 # Face Gallery downloads
 
-Android build of Face Gallery 1.2.0, from the `claude/clear-data` branch (commit cb8c488). Not merged into `main` yet.
+Android build of Face Gallery 1.2.0, from `main` (commit 99dc690).
 
 **Install:** download [face-gallery-1.2.0.apk](face-gallery-1.2.0.apk?raw=1) on an Android phone (Android 7 or later) and open it. Allow installing from your browser or file app when Android asks. It installs over earlier versions (same signing key).
 
@@ -14,7 +14,7 @@ Android build of Face Gallery 1.2.0, from the `claude/clear-data` branch (commit
 - Guest gallery (server): Find my photos by selfie, Download all as zip, Share. Live screen at `/live`.
 
 **Notes**
-- The new features need the server from the same branch.
+- The new features need the latest server from `main`.
 - Signed with a debug key: fine for installing directly, not for the Play Store.
 - No iOS build: that needs a Mac with Xcode and an Apple Developer account (see the README).
 
