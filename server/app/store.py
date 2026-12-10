@@ -8,17 +8,27 @@ import numpy as np
 
 from .grouping import normalise
 
-SCHEMA = """
+DEFAULT_EVENT_NAME = "My event"
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS photos (
     id INTEGER PRIMARY KEY,
+    event_id INTEGER REFERENCES events(id),
     filename TEXT NOT NULL,
     original_name TEXT,
     width INTEGER NOT NULL,
     height INTEGER NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    hidden INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS persons (
     id INTEGER PRIMARY KEY,
+    event_id INTEGER REFERENCES events(id),
     name TEXT,
     embedding_sum BLOB NOT NULL,
     created_at TEXT NOT NULL
@@ -31,14 +41,23 @@ CREATE TABLE IF NOT EXISTS faces (
     score REAL NOT NULL,
     embedding BLOB NOT NULL
 );
-CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
-CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
 -- Next id per table, so ids are never reused after deletes: browsers and the
 -- app cache images by URL, and /photos/5/preview must never mean a new photo.
 CREATE TABLE IF NOT EXISTS sequences (
     name TEXT PRIMARY KEY,
     next INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+INDEXES = """
+CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
+CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
+CREATE INDEX IF NOT EXISTS photos_event ON photos(event_id);
+CREATE INDEX IF NOT EXISTS persons_event ON persons(event_id);
 """
 
 
@@ -65,10 +84,12 @@ class Store:
         # Requests run on a thread pool: each thread gets its own connection,
         # since one SQLite connection must not be used by two threads at once.
         self._local = threading.local()
-        self.db.execute("PRAGMA journal_mode = WAL")  # readers don't wait for a writer
-        self.db.executescript(SCHEMA)
         # One writer at a time keeps face grouping consistent between uploads.
         self.lock = threading.RLock()
+        self.db.execute("PRAGMA journal_mode = WAL")  # readers don't wait for a writer
+        self.db.executescript(TABLES)
+        self._migrate()
+        self.db.executescript(INDEXES)
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -79,6 +100,25 @@ class Store:
             conn.execute("PRAGMA foreign_keys = ON")
             self._local.conn = conn
         return conn
+
+    def _migrate(self) -> None:
+        """Bring databases from earlier versions up to date."""
+
+        def columns(table):
+            return {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+
+        if "event_id" not in columns("photos"):
+            self.db.execute("ALTER TABLE photos ADD COLUMN event_id INTEGER REFERENCES events(id)")
+        if "hidden" not in columns("photos"):
+            self.db.execute("ALTER TABLE photos ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+        if "event_id" not in columns("persons"):
+            self.db.execute("ALTER TABLE persons ADD COLUMN event_id INTEGER REFERENCES events(id)")
+        with self.lock:
+            event_id = self.active_event_id()  # creates the first event when there is none
+            # Photos and people from before events existed join the current event.
+            self.db.execute("UPDATE photos SET event_id = ? WHERE event_id IS NULL", (event_id,))
+            self.db.execute("UPDATE persons SET event_id = ? WHERE event_id IS NULL", (event_id,))
+            self.db.commit()
 
     def _next_id(self, table: str) -> int:
         """An id never used before in table (callers hold the lock)."""
@@ -92,44 +132,166 @@ class Store:
         )
         return new_id
 
+    # ---- events --------------------------------------------------------
+    def active_event_id(self) -> int:
+        """The event new photos go to. Creates one if there is none."""
+        row = self.db.execute("SELECT value FROM settings WHERE key = 'active_event'").fetchone()
+        if row is not None and self.get_event(int(row["value"])) is not None:
+            return int(row["value"])
+        with self.lock:
+            latest = self.db.execute("SELECT id FROM events ORDER BY id DESC LIMIT 1").fetchone()
+            event_id = latest["id"] if latest else self.create_event(DEFAULT_EVENT_NAME, activate=False)
+            self.set_active_event(event_id)
+            return event_id
+
+    def set_active_event(self, event_id: int) -> None:
+        self.db.execute(
+            "INSERT INTO settings (key, value) VALUES ('active_event', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(event_id),),
+        )
+        self.db.commit()
+
+    def create_event(self, name: str, activate: bool = True) -> int:
+        with self.lock:
+            event_id = self._next_id("events")
+            self.db.execute(
+                "INSERT INTO events (id, name, created_at) VALUES (?, ?, ?)", (event_id, name, _now())
+            )
+            self.db.commit()
+            if activate:
+                self.set_active_event(event_id)
+            return event_id
+
+    def get_event(self, event_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+
+    def list_events(self) -> list[sqlite3.Row]:
+        return self.db.execute(
+            """
+            SELECT e.id, e.name, e.created_at,
+                   (SELECT COUNT(*) FROM photos p WHERE p.event_id = e.id) AS photo_count,
+                   (SELECT COUNT(*) FROM persons s WHERE s.event_id = e.id) AS person_count
+            FROM events e ORDER BY e.id DESC
+            """
+        ).fetchall()
+
+    def rename_event(self, event_id: int, name: str) -> None:
+        self.db.execute("UPDATE events SET name = ? WHERE id = ?", (name, event_id))
+        self.db.commit()
+
+    def delete_event(self, event_id: int) -> list[tuple[int, str]]:
+        """Delete an event with all its photos and people.
+
+        Returns (photo id, filename) pairs so the caller can remove the files.
+        """
+        with self.lock:
+            photos = self.db.execute(
+                "SELECT id, filename FROM photos WHERE event_id = ?", (event_id,)
+            ).fetchall()
+            face_ids = self.db.execute(
+                "SELECT f.id FROM faces f JOIN photos p ON p.id = f.photo_id WHERE p.event_id = ?",
+                (event_id,),
+            ).fetchall()
+            self.db.execute(
+                "DELETE FROM faces WHERE photo_id IN (SELECT id FROM photos WHERE event_id = ?)", (event_id,)
+            )
+            self.db.execute("DELETE FROM photos WHERE event_id = ?", (event_id,))
+            self.db.execute("DELETE FROM persons WHERE event_id = ?", (event_id,))
+            self.db.execute("DELETE FROM events WHERE id = ?", (event_id,))
+            self.db.commit()
+            for f in face_ids:
+                (self.thumb_dir / f"{f['id']}.jpg").unlink(missing_ok=True)
+            self.active_event_id()  # picks another event, or starts a fresh one
+            return [(p["id"], p["filename"]) for p in photos]
+
+    def clear_all(self) -> list[tuple[int, str]]:
+        """Delete every event, photo and person, and start one empty event."""
+        with self.lock:
+            photos = []
+            for event in self.list_events():
+                photos += self.delete_event(event["id"])
+            # delete_event started a fresh event after the last one went; drop
+            # it too, so the new empty event is the only one left.
+            for event in self.list_events():
+                self.db.execute("DELETE FROM events WHERE id = ?", (event["id"],))
+            self.db.execute("DELETE FROM settings WHERE key = 'active_event'")
+            self.db.commit()
+            for path in self.thumb_dir.glob("*.jpg"):
+                path.unlink(missing_ok=True)
+            self.active_event_id()
+            return photos
+
     # ---- persons -------------------------------------------------------
-    def centroids(self) -> tuple[list[int], np.ndarray]:
-        rows = self.db.execute("SELECT id, embedding_sum FROM persons").fetchall()
+    def centroids(self, event_id: int) -> tuple[list[int], np.ndarray]:
+        rows = self.db.execute(
+            "SELECT id, embedding_sum FROM persons WHERE event_id = ?", (event_id,)
+        ).fetchall()
         if not rows:
             return [], np.zeros((0, 0), dtype=np.float32)
         return [r["id"] for r in rows], normalise(np.stack([_vec(r["embedding_sum"]) for r in rows]))
 
-    def create_person(self, embedding: np.ndarray) -> int:
+    def create_person(self, embedding: np.ndarray, event_id: int) -> int:
         person_id = self._next_id("persons")
         self.db.execute(
-            "INSERT INTO persons (id, embedding_sum, created_at) VALUES (?, ?, ?)",
-            (person_id, _blob(embedding), _now()),
+            "INSERT INTO persons (id, event_id, embedding_sum, created_at) VALUES (?, ?, ?, ?)",
+            (person_id, event_id, _blob(embedding), _now()),
         )
         return person_id
 
-    def add_to_person(self, person_id: int, embedding: np.ndarray) -> None:
+    def _add_embedding(self, person_id: int, embedding: np.ndarray, sign: int = 1) -> None:
         row = self.db.execute("SELECT embedding_sum FROM persons WHERE id = ?", (person_id,)).fetchone()
         self.db.execute(
             "UPDATE persons SET embedding_sum = ? WHERE id = ?",
-            (_blob(_vec(row["embedding_sum"]) + embedding), person_id),
+            (_blob(_vec(row["embedding_sum"]) + sign * embedding), person_id),
         )
 
-    def list_persons(self) -> list[sqlite3.Row]:
+    def add_to_person(self, person_id: int, embedding: np.ndarray) -> None:
+        self._add_embedding(person_id, embedding)
+
+    def list_persons(
+        self, event_id: int | None = None, include_hidden: bool = False, person_id: int | None = None
+    ) -> list[sqlite3.Row]:
+        """People with at least one photo, most photographed first.
+
+        Without include_hidden, hidden photos don't count, and people seen only
+        in hidden photos are left out.
+        """
+        conds, params = [], []
+        if event_id is not None:
+            conds.append("p.event_id = ?")
+            params.append(event_id)
+        if person_id is not None:
+            conds.append("p.id = ?")
+            params.append(person_id)
+        where = f"WHERE {' AND '.join(conds)}" if conds else ""
+        visible = "" if include_hidden else "AND ph.hidden = 0"
+        visible2 = "" if include_hidden else "AND ph2.hidden = 0"
         return self.db.execute(
-            """
-            SELECT p.id, p.name, p.created_at,
+            f"""
+            SELECT p.id, p.name, p.event_id, p.created_at,
                    COUNT(f.id) AS face_count,
                    COUNT(DISTINCT f.photo_id) AS photo_count,
-                   (SELECT f2.id FROM faces f2 WHERE f2.person_id = p.id
+                   (SELECT f2.id FROM faces f2 JOIN photos ph2 ON ph2.id = f2.photo_id
+                    WHERE f2.person_id = p.id {visible2}
                     ORDER BY f2.score DESC LIMIT 1) AS cover_face_id
-            FROM persons p JOIN faces f ON f.person_id = p.id
+            FROM persons p
+            JOIN faces f ON f.person_id = p.id
+            JOIN photos ph ON ph.id = f.photo_id {visible}
+            {where}
             GROUP BY p.id
             ORDER BY photo_count DESC, p.id
-            """
+            """,
+            params,
         ).fetchall()
 
-    def get_person(self, person_id: int) -> sqlite3.Row | None:
-        return next((p for p in self.list_persons() if p["id"] == person_id), None)
+    def get_person(self, person_id: int, include_hidden: bool = True) -> sqlite3.Row | None:
+        rows = self.list_persons(include_hidden=include_hidden, person_id=person_id)
+        return rows[0] if rows else None
+
+    def person_event(self, person_id: int) -> int | None:
+        row = self.db.execute("SELECT event_id FROM persons WHERE id = ?", (person_id,)).fetchone()
+        return row["event_id"] if row else None
 
     def photo_ids_for_person(self, person_id: int) -> list[int]:
         rows = self.db.execute(
@@ -141,12 +303,56 @@ class Store:
         self.db.execute("UPDATE persons SET name = ? WHERE id = ?", (name, person_id))
         self.db.commit()
 
+    def merge_persons(self, source_id: int, target_id: int) -> None:
+        """Move all of source's faces to target. Target keeps its name, or takes source's if it has none."""
+        with self.lock:
+            src = self.db.execute("SELECT * FROM persons WHERE id = ?", (source_id,)).fetchone()
+            dst = self.db.execute("SELECT * FROM persons WHERE id = ?", (target_id,)).fetchone()
+            self.db.execute(
+                "UPDATE persons SET embedding_sum = ?, name = ? WHERE id = ?",
+                (
+                    _blob(_vec(dst["embedding_sum"]) + _vec(src["embedding_sum"])),
+                    dst["name"] or src["name"],
+                    target_id,
+                ),
+            )
+            self.db.execute("UPDATE faces SET person_id = ? WHERE person_id = ?", (target_id, source_id))
+            self.db.execute("DELETE FROM persons WHERE id = ?", (source_id,))
+            self.db.commit()
+
+    def move_face(self, face_id: int, person_id: int | None) -> int:
+        """File a face under another person, or a new person when person_id is None.
+
+        Returns the person the face now belongs to.
+        """
+        with self.lock:
+            face = self.db.execute(
+                "SELECT f.*, p.event_id FROM faces f JOIN photos p ON p.id = f.photo_id WHERE f.id = ?",
+                (face_id,),
+            ).fetchone()
+            embedding = _vec(face["embedding"])
+            self._add_embedding(face["person_id"], embedding, sign=-1)
+            if person_id is None:
+                person_id = self.create_person(embedding, face["event_id"])
+            else:
+                self._add_embedding(person_id, embedding)
+            self.db.execute("UPDATE faces SET person_id = ? WHERE id = ?", (person_id, face_id))
+            self._drop_empty_persons()
+            self.db.commit()
+            return person_id
+
+    def _drop_empty_persons(self) -> None:
+        self.db.execute("DELETE FROM persons WHERE id NOT IN (SELECT DISTINCT person_id FROM faces)")
+
     # ---- photos --------------------------------------------------------
-    def add_photo(self, filename: str, original_name: str | None, width: int, height: int) -> int:
+    def add_photo(
+        self, filename: str, original_name: str | None, width: int, height: int, event_id: int
+    ) -> int:
         photo_id = self._next_id("photos")
         self.db.execute(
-            "INSERT INTO photos (id, filename, original_name, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (photo_id, filename, original_name, width, height, _now()),
+            "INSERT INTO photos (id, event_id, filename, original_name, width, height, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (photo_id, event_id, filename, original_name, width, height, _now()),
         )
         return photo_id
 
@@ -162,28 +368,49 @@ class Store:
     def get_photo(self, photo_id: int) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM photos WHERE id = ?", (photo_id,)).fetchone()
 
-    def list_photos(self, limit: int, offset: int, person_ids: list[int] | None = None) -> list[sqlite3.Row]:
+    def set_hidden(self, photo_id: int, hidden: bool) -> None:
+        self.db.execute("UPDATE photos SET hidden = ? WHERE id = ?", (int(hidden), photo_id))
+        self.db.commit()
+
+    def list_photos(
+        self,
+        limit: int,
+        offset: int,
+        person_ids: list[int] | None = None,
+        event_id: int | None = None,
+        include_hidden: bool = False,
+    ) -> list[sqlite3.Row]:
         """Newest first. With person_ids, only photos that include every one of those people."""
-        where, params = self._person_filter(person_ids)
+        where, params = self._photo_filter(person_ids, event_id, include_hidden)
         return self.db.execute(
             f"SELECT p.* FROM photos p {where} ORDER BY p.id DESC LIMIT ? OFFSET ?", (*params, limit, offset)
         ).fetchall()
 
-    def count_photos(self, person_ids: list[int] | None = None) -> int:
-        where, params = self._person_filter(person_ids)
+    def count_photos(
+        self, person_ids: list[int] | None = None, event_id: int | None = None, include_hidden: bool = False
+    ) -> int:
+        where, params = self._photo_filter(person_ids, event_id, include_hidden)
         return self.db.execute(f"SELECT COUNT(*) FROM photos p {where}", params).fetchone()[0]
 
     @staticmethod
-    def _person_filter(person_ids: list[int] | None) -> tuple[str, tuple]:
+    def _photo_filter(
+        person_ids: list[int] | None, event_id: int | None, include_hidden: bool
+    ) -> tuple[str, tuple]:
+        conds, params = [], []
+        if event_id is not None:
+            conds.append("p.event_id = ?")
+            params.append(event_id)
+        if not include_hidden:
+            conds.append("p.hidden = 0")
         ids = sorted(set(person_ids or []))
-        if not ids:
-            return "", ()
-        marks = ",".join("?" * len(ids))
-        return (
-            f"""WHERE (SELECT COUNT(DISTINCT f.person_id) FROM faces f
-                       WHERE f.photo_id = p.id AND f.person_id IN ({marks})) = ?""",
-            (*ids, len(ids)),
-        )
+        if ids:
+            marks = ",".join("?" * len(ids))
+            conds.append(
+                f"""(SELECT COUNT(DISTINCT f.person_id) FROM faces f
+                     WHERE f.photo_id = p.id AND f.person_id IN ({marks})) = ?"""
+            )
+            params += [*ids, len(ids)]
+        return (f"WHERE {' AND '.join(conds)}" if conds else ""), tuple(params)
 
     def faces_for_photo(self, photo_id: int) -> list[sqlite3.Row]:
         return self.db.execute(
@@ -192,7 +419,9 @@ class Store:
 
     def get_face(self, face_id: int) -> sqlite3.Row | None:
         return self.db.execute(
-            "SELECT f.*, p.filename FROM faces f JOIN photos p ON p.id = f.photo_id WHERE f.id = ?", (face_id,)
+            "SELECT f.*, p.filename, p.event_id, p.hidden FROM faces f JOIN photos p ON p.id = f.photo_id"
+            " WHERE f.id = ?",
+            (face_id,),
         ).fetchone()
 
     def delete_photo(self, photo_id: int) -> str | None:
@@ -207,15 +436,11 @@ class Store:
             "SELECT id, person_id, embedding FROM faces WHERE photo_id = ?", (photo_id,)
         ).fetchall()
         for f in faces:
-            row = self.db.execute("SELECT embedding_sum FROM persons WHERE id = ?", (f["person_id"],)).fetchone()
-            self.db.execute(
-                "UPDATE persons SET embedding_sum = ? WHERE id = ?",
-                (_blob(_vec(row["embedding_sum"]) - _vec(f["embedding"])), f["person_id"]),
-            )
+            self._add_embedding(f["person_id"], _vec(f["embedding"]), sign=-1)
             (self.thumb_dir / f"{f['id']}.jpg").unlink(missing_ok=True)
         self.db.execute("DELETE FROM faces WHERE photo_id = ?", (photo_id,))
         self.db.execute("DELETE FROM photos WHERE id = ?", (photo_id,))
         # People left without any face are removed.
-        self.db.execute("DELETE FROM persons WHERE id NOT IN (SELECT DISTINCT person_id FROM faces)")
+        self._drop_empty_persons()
         self.db.commit()
         return photo["filename"]

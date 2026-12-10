@@ -21,6 +21,13 @@ const els = {
   viewer: $("viewer"),
   viewerClose: $("viewer-close"),
   viewerSave: $("viewer-save"),
+  viewerShare: $("viewer-share"),
+  title: $("title"),
+  findButton: $("find-button"),
+  findLabel: $("find-label"),
+  findInput: $("find-input"),
+  findNote: $("find-note"),
+  downloadAll: $("download-all"),
   viewerPrev: $("viewer-prev"),
   viewerNext: $("viewer-next"),
   viewerImg: $("viewer-img"),
@@ -39,6 +46,8 @@ const state = {
   failed: false,
   generation: 0, // bumps when the filter changes, so stale responses are dropped
   viewing: -1,
+  eventId: null,
+  mine: null, // the person found from this visitor's selfie
 };
 
 // ---- data -----------------------------------------------------------------
@@ -90,6 +99,29 @@ async function loadPersons() {
   renderFilter();
 }
 
+/// Shows the current event's name. When the booth moves to another event,
+/// starts over with that event's photos; returns true then.
+async function loadEvent() {
+  const { body } = await getJson("/event");
+  const name = body.name === "My event" ? "Face Gallery" : body.name;
+  els.title.textContent = name;
+  document.title = name;
+  const changed = state.eventId !== null && state.eventId !== body.id;
+  state.eventId = body.id;
+  if (changed) {
+    state.selected = [];
+    state.mine = null;
+    state.persons = new Map();
+    state.personsLoaded = false;
+    writeSelection();
+    if (els.viewer.open) els.viewer.close();
+    renderFilter();
+    resetPhotos();
+    await loadPersons();
+  }
+  return changed;
+}
+
 async function loadMore() {
   if (state.loading || state.failed) return;
   if (state.photos.length && state.photos.length >= state.total) return;
@@ -118,6 +150,7 @@ async function poll() {
   if (document.hidden) return;
   const generation = state.generation;
   try {
+    if (await loadEvent()) return;
     await loadPersons();
     if (generation !== state.generation || state.loading) return;
     const { body, total } = await getJson(photosUrl(0));
@@ -331,14 +364,25 @@ function renderFilter() {
   const names = namesOf(ids);
   const others = ids.length - names.length;
   let text;
-  if (!names.length) text = ids.length === 1 ? "Photos of this person" : `Photos of these ${ids.length} people together`;
+  if (ids.length === 1 && ids[0] === state.mine) text = "Your photos";
+  else if (!names.length) text = ids.length === 1 ? "Photos of this person" : `Photos of these ${ids.length} people together`;
   else text = `Photos ${ids.length > 1 ? "with" : "of"} ${joinNames(names, others)}`;
   els.filterText.textContent = text;
+  renderDownload();
+}
+
+function renderDownload() {
+  const params = new URLSearchParams();
+  for (const id of state.selected) params.append("person", id);
+  els.downloadAll.href = `/photos.zip?${params}`;
+  els.downloadAll.hidden = state.total === 0;
+  els.downloadAll.textContent = state.total > 1 ? `Download all ${state.total}` : "Download";
 }
 
 // ---- messages ------------------------------------------------------------
 
 function renderMessage() {
+  renderDownload();
   let title = "";
   let text = "";
   let action = null;
@@ -386,6 +430,8 @@ function showViewing() {
   els.viewerImg.alt = describe(photo);
   els.viewerSave.href = `${photo.url}?download=true`;
   els.viewerSave.setAttribute("download", `face-gallery-${photo.id}.jpg`);
+  // Sharing needs a secure page (https); on a plain-http booth network only Save shows.
+  els.viewerShare.hidden = !navigator.share;
   els.viewerPrev.disabled = state.viewing === 0;
   els.viewerNext.disabled = state.viewing >= state.total - 1 && state.viewing >= state.photos.length - 1;
 
@@ -459,9 +505,65 @@ new IntersectionObserver(
 ).observe(els.sentinel);
 
 els.clear.addEventListener("click", () => setSelection([]));
+
+els.viewerShare.addEventListener("click", async () => {
+  const photo = state.photos[state.viewing];
+  if (!photo) return;
+  try {
+    const blob = await (await fetch(photo.url)).blob();
+    const file = new File([blob], `face-gallery-${photo.id}.jpg`, { type: "image/jpeg" });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file] });
+    } else {
+      await navigator.share({ url: new URL(photo.url, location.href).href });
+    }
+  } catch (err) {
+    if (err.name !== "AbortError") console.error(err);
+  }
+});
+
+// ---- find me by selfie -----------------------------------------------------
+
+function findNote(text, alert = false) {
+  els.findNote.textContent = text;
+  els.findNote.classList.toggle("alert", alert);
+}
+
+els.findInput.addEventListener("change", async () => {
+  const file = els.findInput.files?.[0];
+  els.findInput.value = "";
+  if (!file) return;
+  els.findButton.classList.add("busy");
+  els.findLabel.textContent = "Looking for you…";
+  findNote("");
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch("/search", { method: "POST", body: form });
+    if (!res.ok) throw new Error(`${res.status}`);
+    const { person_id: id, faces_found: faces } = await res.json();
+    if (id != null) {
+      state.mine = id;
+      findNote("Here are your photos. Tap more faces to find photos of you with them.");
+      setSelection([id]);
+    } else if (faces === 0) {
+      findNote("We couldn't see a face in that photo. Try again facing the camera.", true);
+    } else {
+      findNote("We couldn't find you in any photos yet. Try again in good light, or tap your face below.", true);
+    }
+  } catch (err) {
+    console.error(err);
+    findNote("That didn't work. Check your connection and try again.", true);
+  } finally {
+    els.findButton.classList.remove("busy");
+    els.findLabel.textContent = "Find my photos";
+  }
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 setInterval(poll, POLL_MS);
 
 renderFilter();
-loadPersons().catch((err) => console.error(err));
+loadEvent()
+  .catch((err) => console.error(err))
+  .finally(() => loadPersons().catch((err) => console.error(err)));
 loadMore();
