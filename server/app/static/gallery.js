@@ -55,6 +55,20 @@ const els = {
   nameInput: $("name-input"),
   nameNote: $("name-note"),
   shareLink: $("share-link"),
+  shareLinkLabel: $("share-link-label"),
+  shareWhatsapp: $("share-whatsapp"),
+  downloadLabel: $("download-label"),
+  chips: $("chips"),
+  facesSection: $("faces-section"),
+  facesTotal: $("faces-total"),
+  facesMore: $("faces-more"),
+  facesEmpty: $("faces-empty"),
+  faceSearch: $("face-search"),
+  faceSearchWrap: $("face-search-wrap"),
+  shareSheet: $("share-sheet"),
+  sheetWhatsapp: $("sheet-whatsapp"),
+  sheetCopy: $("sheet-copy"),
+  sheetNative: $("sheet-native"),
   toast: $("toast"),
 };
 
@@ -77,6 +91,8 @@ const state = {
   favs: new Set(), // photo ids this guest hearted, kept on this phone
   favMode: false, // showing only those
   options: { guest_naming: true, favourites: true },
+  facesExpanded: false, // "See all" pressed on the people strip
+  query: "", // the name typed into "Find someone"
 };
 
 // ---- kept on this phone: who I am, what I've seen, my favourites -------------------------
@@ -401,9 +417,29 @@ function faceButton(id, thumb, { pressed, showCount }) {
   return button;
 }
 
+// Search shows once there are enough people that scrolling for one gets tedious.
+const SEARCH_FROM = 6;
+
+function personLabel(id) {
+  const person = state.persons.get(id);
+  if (person?.name) return person.name;
+  return id === state.mine ? "You" : "";
+}
+
+function matches(person, query) {
+  if (!query) return true;
+  const label = personLabel(person.id).toLocaleLowerCase();
+  return label.includes(query) || (person.id === state.mine && "me".startsWith(query));
+}
+
 function renderFaces() {
+  const query = state.query.trim().toLocaleLowerCase();
+  // You first, then everyone else in the server's order (most photos first).
+  const people = [...state.persons.values()];
+  people.sort((a, b) => (b.id === state.mine) - (a.id === state.mine));
   const buttons = [];
-  for (const person of state.persons.values()) {
+  for (const person of people) {
+    if (!matches(person, query)) continue;
     const b = faceButton(person.id, person.cover_url, {
       pressed: state.selected.includes(person.id),
       showCount: true,
@@ -415,9 +451,84 @@ function renderFaces() {
   const focusedId = document.activeElement?.closest?.("#faces .face")?.dataset.id;
   els.faces.replaceChildren(...buttons);
   if (focusedId) els.faces.querySelector(`.face[data-id="${focusedId}"]`)?.focus();
-  els.lede.textContent = state.persons.size
+
+  const count = state.persons.size;
+  els.facesSection.hidden = count === 0;
+  els.facesTotal.textContent = count ? String(count) : "";
+  const named = people.some((p) => p.name);
+  els.faceSearchWrap.hidden = !(named && count >= SEARCH_FROM) && !state.query;
+  els.facesEmpty.hidden = !query || buttons.length > 0;
+  if (query && !buttons.length) {
+    els.facesEmpty.textContent = `No one named "${state.query.trim()}" yet. Unnamed faces only show their photo count, so try scrolling the faces instead.`;
+  }
+  els.lede.textContent = count
     ? "Tap a face to see their photos. Tap more faces to find photos of them together."
     : "Photos from the booth appear here as they're taken.";
+  layoutFaces();
+}
+
+/// Collapsed, the faces are one swipeable row on a phone and two rows on a laptop.
+/// "See all" opens them into a grid; searching always shows the grid.
+function layoutFaces() {
+  const open = state.facesExpanded || Boolean(state.query.trim());
+  els.faces.dataset.expanded = String(open);
+  els.facesMore.setAttribute("aria-expanded", String(state.facesExpanded));
+  els.facesMore.textContent = state.facesExpanded ? "Show less" : `See all ${state.persons.size}`;
+  const row = els.faces;
+  const overflows = row.scrollWidth > row.clientWidth + 1 || row.scrollHeight > row.clientHeight + 1;
+  els.facesMore.hidden = Boolean(state.query.trim()) || (!state.facesExpanded && !overflows);
+  row.classList.toggle("more-right", !open && row.scrollWidth - row.scrollLeft - row.clientWidth > 4);
+}
+
+els.facesMore.addEventListener("click", () => {
+  state.facesExpanded = !state.facesExpanded;
+  layoutFaces();
+  if (!state.facesExpanded) {
+    els.facesSection.scrollIntoView({ block: "nearest" });
+    revealSelected();
+  }
+});
+els.faces.addEventListener("scroll", () => {
+  els.faces.classList.toggle("more-right", els.faces.scrollWidth - els.faces.scrollLeft - els.faces.clientWidth > 4);
+}, { passive: true });
+new ResizeObserver(() => layoutFaces()).observe(els.faces);
+
+els.faceSearch.addEventListener("input", () => {
+  state.query = els.faceSearch.value;
+  renderFaces();
+});
+els.faceSearch.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && els.faceSearch.value) {
+    e.preventDefault();
+    els.faceSearch.value = "";
+    state.query = "";
+    renderFaces();
+  }
+  // Enter picks the only match.
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const only = els.faces.querySelectorAll(".face");
+    if (only.length === 1) only[0].click();
+  }
+});
+// On a laptop, "/" jumps to the name search.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (els.faceSearchWrap.hidden || els.viewer.open) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  els.faceSearch.focus();
+});
+
+/// In the one-row strip, scroll the first chosen face into view.
+function revealSelected() {
+  const first = els.faces.querySelector('.face[aria-pressed="true"]');
+  if (!first || els.faces.dataset.expanded === "true") return;
+  const row = els.faces.getBoundingClientRect();
+  const box = first.getBoundingClientRect();
+  if (box.left < row.left || box.right > row.right) {
+    els.faces.scrollBy({ left: box.left - row.left - 24, behavior: "smooth" });
+  }
 }
 
 function toggle(id) {
@@ -430,6 +541,7 @@ function toggle(id) {
 function setSelection(ids) {
   state.selected = ids;
   applySelection();
+  revealSelected();
   window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
@@ -449,6 +561,8 @@ function renderFilter() {
   els.highlights.setAttribute("aria-pressed", String(state.starred));
   els.favsFilter.setAttribute("aria-pressed", String(state.favMode));
   els.shareLink.hidden = ids.length === 0;
+  els.shareWhatsapp.hidden = ids.length === 0;
+  renderChips();
   if (!ids.length) {
     if (state.starred || state.favMode) {
       els.filterText.textContent = [state.favMode && "Your favourites", state.starred && "Highlights"]
@@ -466,7 +580,34 @@ function renderFilter() {
   if (state.starred) text = `Highlights: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
   if (state.favMode) text = `Favourites: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
   els.filterText.textContent = text;
+  els.shareWhatsapp.href = whatsappUrl(shareText(), selectionUrl());
+  els.shareLinkLabel.textContent = navigator.share ? "Share" : "Copy link";
   renderDownload();
+}
+
+/// The chosen people as small faces at the top of the photos; tapping one takes them out.
+function renderChips() {
+  els.chips.replaceChildren(
+    ...state.selected.map((id) => {
+      const person = state.persons.get(id);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      const label = personLabel(id) || "this person";
+      b.setAttribute("aria-label", `Remove ${label} from the filter`);
+      b.title = `Remove ${label}`;
+      const img = document.createElement("img");
+      img.alt = "";
+      if (person?.cover_url) img.src = person.cover_url;
+      const x = document.createElement("span");
+      x.className = "chip-x";
+      x.setAttribute("aria-hidden", "true");
+      x.textContent = "×";
+      b.append(img, x);
+      b.addEventListener("click", () => toggle(id));
+      return b;
+    }),
+  );
 }
 
 function renderDownload() {
@@ -474,7 +615,7 @@ function renderDownload() {
   params.delete("ids");
   els.downloadAll.href = `/photos.zip?${params}`;
   els.downloadAll.hidden = state.total === 0 || !state.downloads;
-  els.downloadAll.textContent = state.total > 1 ? `Download all ${state.total}` : "Download";
+  els.downloadLabel.textContent = state.total > 1 ? `Download all ${state.total}` : "Download";
 }
 
 // ---- messages ------------------------------------------------------------
@@ -533,8 +674,8 @@ function showViewing() {
   els.viewerSave.href = `${photo.url}?download=true`;
   els.viewerSave.hidden = !state.downloads;
   els.viewerSave.setAttribute("download", `face-gallery-${photo.id}.jpg`);
-  // Sharing needs a secure page (https); on a plain-http booth network only Save shows.
-  els.viewerShare.hidden = !navigator.share;
+  // The system share sheet needs a secure page (https); WhatsApp and Copy link work everywhere.
+  closeShareSheet();
   els.viewerFav.hidden = !state.options.favourites;
   renderViewerFav(photo);
   els.viewerPrev.disabled = state.viewing === 0;
@@ -569,6 +710,13 @@ function step(delta) {
 }
 
 els.viewerClose.addEventListener("click", () => els.viewer.close());
+els.viewer.addEventListener("cancel", (e) => {
+  // Escape closes the share options first, then the photo.
+  if (!els.shareSheet.hidden) {
+    e.preventDefault();
+    closeShareSheet();
+  }
+});
 els.viewerPrev.addEventListener("click", () => step(-1));
 els.viewerNext.addEventListener("click", () => step(1));
 els.viewer.addEventListener("close", () => {
@@ -628,21 +776,82 @@ async function loadHighlights() {
   }
 }
 
-els.viewerShare.addEventListener("click", async () => {
+// ---- sharing: WhatsApp, a copied link, or the phone's own share sheet --------------------
+
+function whatsappUrl(text, url) {
+  // wa.me opens the WhatsApp app on a phone and WhatsApp Web on a laptop, on http pages too.
+  return `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`;
+}
+
+function eventName() {
+  return els.title.textContent || "the party";
+}
+
+function selectionUrl() {
+  const params = new URLSearchParams();
+  if (state.eventId) params.set("event", state.eventId);
+  for (const id of state.selected) params.append("person", id);
+  return `${location.origin}/?${params}`;
+}
+
+function shareText() {
+  const ids = state.selected;
+  const names = namesOf(ids);
+  if (ids.length === 1 && ids[0] === state.mine && !names.length) return `My photos from ${eventName()}`;
+  if (!names.length) return `Photos from ${eventName()}`;
+  const others = ids.length - names.length;
+  return `Photos ${ids.length > 1 ? "with" : "of"} ${joinNames(names, others)} from ${eventName()}`;
+}
+
+function photoLink(photo) {
+  return new URL(photo.url, location.href).href;
+}
+
+function openShareSheet() {
   const photo = state.photos[state.viewing];
   if (!photo) return;
+  els.sheetWhatsapp.href = whatsappUrl(`A photo from ${eventName()}`, photoLink(photo));
+  els.sheetNative.hidden = !navigator.share;
+  els.shareSheet.hidden = false;
+  els.viewerShare.setAttribute("aria-expanded", "true");
+  els.sheetWhatsapp.focus();
+}
+
+function closeShareSheet() {
+  els.shareSheet.hidden = true;
+  els.viewerShare.setAttribute("aria-expanded", "false");
+}
+
+els.viewerShare.addEventListener("click", () => {
+  if (els.shareSheet.hidden) openShareSheet();
+  else closeShareSheet();
+});
+els.sheetWhatsapp.addEventListener("click", () => setTimeout(closeShareSheet, 0));
+els.sheetCopy.addEventListener("click", async () => {
+  const photo = state.photos[state.viewing];
+  if (!photo) return;
+  const link = photoLink(photo);
+  closeShareSheet();
+  toast((await copyText(link)) ? "Link copied. Paste it in a chat." : link, 8000);
+});
+els.sheetNative.addEventListener("click", async () => {
+  const photo = state.photos[state.viewing];
+  if (!photo) return;
+  closeShareSheet();
   try {
     const blob = await (await fetch(photo.url)).blob();
     const file = new File([blob], `face-gallery-${photo.id}.jpg`, { type: "image/jpeg" });
     if (navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file] });
     } else {
-      await navigator.share({ url: new URL(photo.url, location.href).href });
+      await navigator.share({ url: photoLink(photo) });
     }
   } catch (err) {
     if (err.name !== "AbortError") console.error(err);
   }
 });
+// Tapping the photo puts the share options away.
+els.viewerImg.parentElement.addEventListener("click", closeShareSheet);
 
 // ---- me: remembered after a selfie, with a badge for new photos ----------------------------
 
@@ -767,14 +976,10 @@ els.favsFilter.addEventListener("click", () => {
 // ---- share a link to these people's photos -------------------------------------------
 
 els.shareLink.addEventListener("click", async () => {
-  const params = new URLSearchParams();
-  if (state.eventId) params.set("event", state.eventId);
-  for (const id of state.selected) params.append("person", id);
-  const url = `${location.origin}/?${params}`;
-  const title = els.filterText.textContent || document.title;
+  const url = selectionUrl();
   if (navigator.share) {
     try {
-      await navigator.share({ title, url });
+      await navigator.share({ title: shareText(), url });
       return;
     } catch (err) {
       if (err.name === "AbortError") return;
