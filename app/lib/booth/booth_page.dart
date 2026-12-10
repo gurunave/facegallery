@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api.dart';
+import '../screens/server_sheet.dart';
 import '../theme.dart';
 import 'booth_camera.dart';
 import 'shutter.dart';
@@ -40,6 +41,10 @@ class BoothPage extends StatefulWidget {
   final bool keepAwake;
 
   static const frontCameraKey = 'booth_front_camera';
+  static const countdownKey = 'booth_countdown';
+
+  /// Countdown choices in seconds; 0 takes the photo straight away.
+  static const countdowns = [0, 3, 5];
 
   @override
   State<BoothPage> createState() => BoothPageState();
@@ -66,12 +71,14 @@ class BoothPageState extends State<BoothPage>
   bool _showQr = true;
   int _taken = 0;
   String? _shotError;
+  int _delay = 0; // countdown length in seconds
+  int? _count; // the number showing during a countdown
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    HardwareKeyboard.instance.addHandler(_keys.handle);
+    HardwareKeyboard.instance.addHandler(_onKey);
     queue.addListener(_changed);
     if (widget.keepAwake) WakelockPlus.enable().ignore();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -82,6 +89,8 @@ class BoothPageState extends State<BoothPage>
     try {
       final prefs = await SharedPreferences.getInstance();
       _front = prefs.getBool(BoothPage.frontCameraKey) ?? false;
+      final delay = prefs.getInt(BoothPage.countdownKey) ?? 0;
+      _delay = BoothPage.countdowns.contains(delay) ? delay : 0;
     } catch (_) {}
     await _openCamera();
   }
@@ -120,6 +129,13 @@ class BoothPageState extends State<BoothPage>
     }
   }
 
+  /// Remote presses count only while the booth is in front: in a dialog or
+  /// the PIN sheet, Enter and Space are for typing.
+  bool _onKey(KeyEvent event) {
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
+    return _keys.handle(event);
+  }
+
   void _changed() {
     if (mounted) setState(() {});
   }
@@ -139,12 +155,23 @@ class BoothPageState extends State<BoothPage>
     } catch (_) {}
   }
 
-  /// Takes a photo and queues it for upload. Presses while a photo is being
-  /// taken are ignored.
+  /// Takes a photo, after the countdown when one is set, and queues it for
+  /// upload. Presses during the countdown or while a photo is being taken
+  /// are ignored.
   Future<void> shoot() async {
     if (_taking || !_cameraReady) return;
     _taking = true;
     _shotError = null;
+    for (var n = _delay; n > 0; n--) {
+      setState(() => _count = n);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted || !_cameraReady) {
+        _taking = false;
+        if (mounted) setState(() => _count = null);
+        return;
+      }
+    }
+    if (_count != null) setState(() => _count = null);
     if (!MediaQuery.disableAnimationsOf(context)) {
       _flash.value = 1;
       _flash.animateTo(0, curve: Curves.easeOut);
@@ -161,6 +188,17 @@ class BoothPageState extends State<BoothPage>
       _taking = false;
       if (mounted) setState(() {});
     }
+  }
+
+  Future<void> _cycleCountdown() async {
+    const options = BoothPage.countdowns;
+    setState(
+      () => _delay = options[(options.indexOf(_delay) + 1) % options.length],
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(BoothPage.countdownKey, _delay);
+    } catch (_) {}
   }
 
   Future<void> _switchCamera() async {
@@ -204,7 +242,7 @@ class BoothPageState extends State<BoothPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    HardwareKeyboard.instance.removeHandler(_keys.handle);
+    HardwareKeyboard.instance.removeHandler(_onKey);
     queue.removeListener(_changed);
     queue.dispose();
     _flash.dispose();
@@ -239,6 +277,46 @@ class BoothPageState extends State<BoothPage>
                         onRetry: _openCamera,
                       ),
               ),
+            if (_count != null)
+              IgnorePointer(
+                child: Center(
+                  child: Semantics(
+                    liveRegion: true,
+                    label: '$_count',
+                    child: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 260),
+                      transitionBuilder: (child, a) => FadeTransition(
+                        opacity: a,
+                        child: ScaleTransition(
+                          scale: Tween(begin: 1.3, end: 1.0).animate(a),
+                          child: child,
+                        ),
+                      ),
+                      child: Container(
+                        key: ValueKey(_count),
+                        width: 180,
+                        height: 180,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _scrim,
+                        ),
+                        child: Text(
+                          '$_count',
+                          style: serif(
+                            110,
+                            weight: 420,
+                            color: _onBackdrop,
+                            height: 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             IgnorePointer(
               child: FadeTransition(
                 opacity: _flash,
@@ -259,6 +337,17 @@ class BoothPageState extends State<BoothPage>
                           onPressed: _leave,
                         ),
                         const Spacer(),
+                        _GlassButton(
+                          icon: _delay == 0
+                              ? Icons.timer_off_outlined
+                              : Icons.timer_outlined,
+                          label: _delay == 0 ? null : '${_delay}s',
+                          tooltip: _delay == 0
+                              ? 'Countdown off. Tap for a 3 second countdown'
+                              : '$_delay second countdown. Tap to change',
+                          onPressed: _cycleCountdown,
+                        ),
+                        const SizedBox(width: 8),
                         if (_cameraReady && _camera.canSwitch)
                           _GlassButton(
                             icon: Icons.cameraswitch_outlined,
@@ -293,6 +382,14 @@ class BoothPageState extends State<BoothPage>
                               cameraReady: _cameraReady,
                               shotError: _shotError,
                               onRetry: queue.retry,
+                              onFixPin: () async {
+                                if (await showServerSheet(
+                                  context,
+                                  widget.api,
+                                )) {
+                                  queue.retry();
+                                }
+                              },
                             ),
                           ),
                         ),
@@ -342,6 +439,7 @@ class _StatusPill extends StatelessWidget {
     required this.cameraReady,
     required this.shotError,
     required this.onRetry,
+    required this.onFixPin,
   });
 
   final UploadQueue queue;
@@ -349,6 +447,7 @@ class _StatusPill extends StatelessWidget {
   final bool cameraReady;
   final String? shotError;
   final VoidCallback onRetry;
+  final VoidCallback onFixPin;
 
   @override
   Widget build(BuildContext context) {
@@ -375,10 +474,19 @@ class _StatusPill extends StatelessWidget {
       text = 'Uploading ${_photos(pending)}…';
       busy = true;
     } else if (failed > 0) {
-      icon = Icons.error_outline;
-      text = "${_photos(failed)} couldn't be uploaded. Tap to try again.";
+      final needsPin = queue.shots.any(
+        (s) =>
+            s.status == ShotStatus.failed &&
+            s.lastError is ApiException &&
+            (s.lastError as ApiException).needsPin,
+      );
+      icon = needsPin ? Icons.lock_outline : Icons.error_outline;
+      text = needsPin
+          ? "${_photos(failed)} couldn't be uploaded: the server needs the admin PIN. "
+                'Tap to add it.'
+          : "${_photos(failed)} couldn't be uploaded. Tap to try again.";
       alert = true;
-      tap = onRetry;
+      tap = needsPin ? onFixPin : onRetry;
     } else if (uploaded > 0) {
       icon = Icons.cloud_done_outlined;
       text = uploaded == 1 ? 'Photo uploaded' : 'All $uploaded photos uploaded';

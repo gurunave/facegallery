@@ -28,22 +28,31 @@ void main() {
       baseUrl: 'http://localhost:8000',
       client: MockClient((r) async {
         requested.add(r.url);
+        if (r.url.path == '/events') return http.Response('[]', 200);
         return r.url.host == '192.168.1.10'
             ? http.Response('{"status":"ok"}', 200)
             : http.Response('', 404);
       }),
     );
     await tester.pumpWidget(FaceGalleryApp(api: api));
-    await tester.tap(find.byTooltip('Server address'));
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Server address and PIN'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), '192.168.1.10:8000');
+    await tester.enterText(find.byType(TextField).first, '192.168.1.10:8000');
     await tester.tap(find.text('Check connection'));
     await tester.pumpAndSettle();
-    expect(find.text('Connected to the server.'), findsOneWidget);
-    expect(requested.last.toString(), 'http://192.168.1.10:8000/health');
+    expect(
+      find.text("Connected. This server doesn't use a PIN."),
+      findsOneWidget,
+    );
+    expect(
+      requested.map((u) => u.toString()),
+      contains('http://192.168.1.10:8000/health'),
+    );
 
-    await tester.tap(find.text('Save address'));
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(api.baseUrl, 'http://192.168.1.10:8000');
     expect(

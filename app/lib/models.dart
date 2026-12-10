@@ -27,6 +27,7 @@ class Photo {
     required this.height,
     required this.createdAt,
     required this.faces,
+    this.hidden = false,
   });
 
   final int id;
@@ -36,12 +37,19 @@ class Photo {
   final DateTime createdAt;
   final List<Face> faces;
 
+  /// Hidden from guests: not in the gallery, the live screen or downloads.
+  final bool hidden;
+
+  /// A smaller copy for grids.
+  String get previewUrl => '/photos/$id/preview';
+
   factory Photo.fromJson(Map<String, dynamic> j) => Photo(
     id: j['id'] as int,
     url: j['url'] as String,
     width: j['width'] as int,
     height: j['height'] as int,
     createdAt: DateTime.parse(j['created_at'] as String),
+    hidden: j['hidden'] as bool? ?? false,
     faces: [
       for (final f in j['faces'] as List)
         Face.fromJson(f as Map<String, dynamic>),
@@ -87,5 +95,34 @@ class PersonDetail {
       for (final p in j['photos'] as List)
         Photo.fromJson(p as Map<String, dynamic>),
     ],
+  );
+}
+
+/// A party, wedding or day of shooting. Each keeps its own photos and people;
+/// new photos go to the active one.
+class Event {
+  const Event({
+    required this.id,
+    required this.name,
+    required this.active,
+    required this.photoCount,
+    required this.personCount,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String name;
+  final bool active;
+  final int photoCount;
+  final int personCount;
+  final DateTime createdAt;
+
+  factory Event.fromJson(Map<String, dynamic> j) => Event(
+    id: j['id'] as int,
+    name: j['name'] as String,
+    active: j['active'] as bool,
+    photoCount: j['photo_count'] as int,
+    personCount: j['person_count'] as int,
+    createdAt: DateTime.parse(j['created_at'] as String),
   );
 }

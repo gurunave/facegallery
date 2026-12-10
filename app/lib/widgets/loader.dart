@@ -34,7 +34,9 @@ class _LoaderState<T> extends State<Loader<T>> {
 
   Future<void> _reload() {
     final future = widget.load();
-    setState(() => _future = future);
+    setState(() {
+      _future = future;
+    });
     return future.then((_) {}, onError: (_) {});
   }
 

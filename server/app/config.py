@@ -15,4 +15,7 @@ class Settings:
     max_upload_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "20")) * 1024 * 1024)
     # Uploaded photos are downscaled so the longest side is at most this many pixels.
     max_image_side: int = field(default_factory=lambda: int(os.getenv("MAX_IMAGE_SIDE", "2048")))
+    # When set, uploading and every change (delete, rename, hide, events) needs
+    # this PIN in the X-Admin-Pin header. Viewing stays open to guests.
+    admin_pin: str = field(default_factory=lambda: os.getenv("ADMIN_PIN", "").strip())
     cors_origins: list[str] = field(default_factory=lambda: os.getenv("CORS_ORIGINS", "*").split(","))

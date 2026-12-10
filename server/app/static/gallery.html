@@ -15,8 +15,16 @@
   <a class="skip" href="#grid">Skip to photos</a>
 
   <header class="top">
-    <h1>Face Gallery</h1>
+    <h1 id="title">Face Gallery</h1>
     <p class="lede" id="lede">Tap a face to see their photos.</p>
+    <div class="find">
+      <label class="button" id="find-button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="11" r="3"/><path d="M7.5 17a5 5 0 0 1 9 0"/></svg>
+        <span id="find-label">Find my photos</span>
+        <input type="file" id="find-input" accept="image/*" capture="user" class="visually-hidden">
+      </label>
+      <p class="find-note" id="find-note" aria-live="polite">Take a selfie and we'll show the photos you're in. Your selfie isn't saved.</p>
+    </div>
   </header>
 
   <section class="faces" aria-labelledby="faces-label">
@@ -26,7 +34,10 @@
 
   <div class="filterbar" id="filterbar" hidden>
     <p id="filter-text" aria-live="polite"></p>
-    <button type="button" class="text-button" id="clear">Show everyone</button>
+    <div class="filter-actions">
+      <a class="text-button" id="download-all" download>Download all</a>
+      <button type="button" class="text-button" id="clear">Show everyone</button>
+    </div>
   </div>
 
   <main>
@@ -45,10 +56,16 @@
       <button type="button" class="icon-button" id="viewer-close" aria-label="Close">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
-      <a class="button button-light" id="viewer-save" download>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
-        Save photo
-      </a>
+      <div class="viewer-actions">
+        <button type="button" class="button button-ghost" id="viewer-share" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>
+          Share
+        </button>
+        <a class="button button-light" id="viewer-save" download>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
+          Save photo
+        </a>
+      </div>
     </div>
     <div class="viewer-stage">
       <button type="button" class="icon-button nav prev" id="viewer-prev" aria-label="Previous photo">

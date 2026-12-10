@@ -1,0 +1,107 @@
+/* Live screen: a slideshow for a TV or laptop beside the booth. Always dark. */
+
+@font-face {
+  font-family: "Literata";
+  src: url("/static/fonts/Literata.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("/static/fonts/Figtree.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+:root {
+  --backdrop: #111714;
+  --on-backdrop: #e4ece8;
+  --soft: #a3b2ab;
+  --paper: #f8faf9;
+  --ink: #26332e;
+  --lichen: #5e7068;
+  --heather: #c3b2da;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--backdrop);
+  color: var(--on-backdrop);
+  font: 400 16px/1.4 "Figtree", system-ui, sans-serif;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  overflow: hidden;
+  cursor: none;
+}
+
+.stage { position: relative; min-height: 0; margin: 3vh 3vw 0; }
+.shot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  transform: scale(1.015);
+  transition: opacity 900ms ease, transform 6s ease-out;
+}
+.shot.on { opacity: 1; transform: scale(1); }
+
+.waiting { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.waiting[hidden] { display: none; }
+.waiting-mark {
+  width: 14vmin; height: 14vmin; margin: 0 auto 3vmin;
+  border-radius: 40%;
+  border: 2px solid var(--heather);
+  animation: breathe 3.6s ease-in-out infinite;
+}
+.waiting-title { margin: 0; font: 400 clamp(22px, 3.4vmin, 44px)/1.2 "Literata", Georgia, serif; color: var(--soft); }
+@keyframes breathe { 50% { transform: scale(1.08); opacity: 0.6; } }
+
+.bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4vw;
+  padding: 2.4vh 3vw 3vh;
+}
+.event {
+  margin: 0;
+  font: 420 clamp(26px, 4.2vmin, 64px)/1.1 "Literata", Georgia, serif;
+  letter-spacing: -0.01em;
+}
+.tag {
+  display: inline-block;
+  margin: 1.2vmin 0 0;
+  padding: 0.5em 1em;
+  border-radius: 999px;
+  background: var(--heather);
+  color: #221a2c;
+  font-weight: 600;
+  font-size: clamp(14px, 1.8vmin, 24px);
+}
+.tag[hidden] { display: none; }
+
+.code {
+  display: flex;
+  align-items: center;
+  gap: 1.6vmin;
+  padding: 1.6vmin;
+  border-radius: 2.4vmin;
+  background: var(--paper);
+  color: var(--ink);
+  max-width: 46vmin;
+}
+.code img { width: 16vmin; height: 16vmin; min-width: 96px; min-height: 96px; display: block; }
+.code p { margin: 0; }
+.code-title { font: 480 clamp(18px, 2.6vmin, 34px)/1.15 "Literata", Georgia, serif; }
+.code-text { margin-top: 0.6vmin !important; color: var(--lichen); font-size: clamp(13px, 1.6vmin, 20px); }
+.code-url { margin-top: 0.6vmin !important; color: var(--lichen); font-size: clamp(12px, 1.4vmin, 18px); word-break: break-all; }
+
+@media (prefers-reduced-motion: reduce) {
+  .shot { transition: opacity 300ms linear; transform: none; }
+  .waiting-mark { animation: none; }
+}

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Face Gallery · Live</title>
+  <link rel="preload" href="/static/fonts/Literata.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/Figtree.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/live.css">
+</head>
+<body>
+  <main class="stage" aria-live="polite">
+    <img class="shot" id="shot-a" alt="">
+    <img class="shot" id="shot-b" alt="">
+    <div class="waiting" id="waiting" hidden>
+      <div class="waiting-mark" aria-hidden="true"></div>
+      <p class="waiting-title">Photos appear here as they're taken</p>
+    </div>
+  </main>
+
+  <footer class="bar">
+    <div class="caption">
+      <p class="event" id="event">Face Gallery</p>
+      <p class="tag" id="tag" hidden>Just taken</p>
+    </div>
+    <aside class="code" aria-label="Scan to find your photos">
+      <img src="/gallery-qr.svg" alt="QR code for the photo gallery" width="132" height="132">
+      <div>
+        <p class="code-title">Find your photos</p>
+        <p class="code-text">Scan with your phone camera, then tap Find my photos.</p>
+        <p class="code-url" id="url"></p>
+      </div>
+    </aside>
+  </footer>
+
+  <script src="/static/live.js" defer></script>
+</body>
+</html>

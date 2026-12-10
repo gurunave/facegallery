@@ -13,6 +13,7 @@ import '../widgets/page_header.dart';
 import '../widgets/pebble.dart';
 import 'person_page.dart';
 import 'server_sheet.dart';
+import 'settings_page.dart';
 
 /// Take or choose a photo and upload it; shows who was found in it.
 class CapturePage extends StatefulWidget {
@@ -106,10 +107,14 @@ class _CapturePageState extends State<CapturePage> {
                   title: 'Add a photo',
                   subtitle: 'The faces in it are found, and the photo is filed under each person.',
                   trailing: IconButton(
-                    tooltip: 'Server address',
-                    icon: const Icon(Icons.dns_outlined),
+                    tooltip: 'Settings',
+                    icon: const Icon(Icons.settings_outlined),
                     color: p.lichen,
-                    onPressed: () => showServerSheet(context, widget.api),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SettingsPage(api: widget.api),
+                      ),
+                    ),
                   ),
                 ),
                 Padding(

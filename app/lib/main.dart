@@ -11,7 +11,12 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final saved = await ServerSettings.load();
-  runApp(FaceGalleryApp(api: GalleryApi(baseUrl: saved ?? apiBaseUrl)));
+  final pin = await ServerSettings.loadPin();
+  runApp(
+    FaceGalleryApp(
+      api: GalleryApi(baseUrl: saved ?? apiBaseUrl, pin: pin),
+    ),
+  );
 }
 
 class FaceGalleryApp extends StatelessWidget {

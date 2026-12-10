@@ -1,5 +1,6 @@
 import 'package:facegallery/main.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_server.dart';
@@ -88,5 +89,39 @@ void main() {
     await tester.pumpWidget(FaceGalleryApp(api: fakeApi()));
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
+  });
+
+  testWidgets('deleting a person warns about group photos', (tester) async {
+    final requests = <http.BaseRequest>[];
+    final api = fakeApi(
+      persons: [
+        personJson(1, name: 'Asha', photos: 2),
+        personJson(2),
+      ],
+      personPhotos: {
+        1: [
+          photoJson(5, [1]),
+          photoJson(6, [1, 2]),
+        ],
+      },
+      requests: requests,
+    );
+    await tester.pumpWidget(FaceGalleryApp(api: api));
+    await tester.tap(find.text('People'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asha'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Delete person'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Asha?'), findsOneWidget);
+    expect(find.textContaining('1 of them is a group photo'), findsOneWidget);
+
+    await tester.tap(find.text('Delete 2 photos'));
+    await tester.pumpAndSettle();
+    expect(requests.where((r) => r.method == 'DELETE').map((r) => r.url.path), [
+      '/persons/1',
+    ]);
+    expect(find.text('Delete person'), findsNothing); // back on People
   });
 }

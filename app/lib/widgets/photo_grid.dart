@@ -18,7 +18,7 @@ class PhotoGridSliver extends StatelessWidget {
   final GalleryApi api;
   final List<Photo> photos;
 
-  /// Called after a photo was deleted from the viewer.
+  /// Called after a photo was deleted, hidden or changed in the viewer.
   final VoidCallback? onChanged;
 
   @override
@@ -37,9 +37,9 @@ class PhotoGridSliver extends StatelessWidget {
           final faces = photo.faces.length;
           return Semantics(
             button: true,
-            label: faces == 0
-                ? 'Photo'
-                : 'Photo with $faces ${faces == 1 ? 'person' : 'people'}',
+            label:
+                '${faces == 0 ? 'Photo' : 'Photo with $faces ${faces == 1 ? 'person' : 'people'}'}'
+                '${photo.hidden ? ', hidden from guests' : ''}',
             child: ClipRSuperellipse(
               borderRadius: BorderRadius.circular(14),
               child: Material(
@@ -55,9 +55,18 @@ class PhotoGridSliver extends StatelessWidget {
                       );
                       if (deleted == true) onChanged?.call();
                     },
-                    child: Hero(
-                      tag: 'photo-${photo.id}',
-                      child: NetImage(api.url(photo.url)),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Hero(
+                          tag: 'photo-${photo.id}',
+                          child: Opacity(
+                            opacity: photo.hidden ? 0.45 : 1,
+                            child: NetImage(api.url(photo.previewUrl)),
+                          ),
+                        ),
+                        if (photo.hidden) const _HiddenMark(),
+                      ],
                     ),
                   ),
                 ),
@@ -65,6 +74,39 @@ class PhotoGridSliver extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Marks a photo guests can't see.
+class _HiddenMark extends StatelessWidget {
+  const _HiddenMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Align(
+      alignment: Alignment.topLeft,
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: p.paper,
+            shape: const StadiumBorder(),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.visibility_off_outlined, size: 14, color: p.ink),
+                const SizedBox(width: 4),
+                Text('Hidden', style: sans(12, weight: 560, color: p.ink)),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
 import '../theme.dart';
 
 /// A server image that fades in softly, with a quiet placeholder.
@@ -21,6 +22,7 @@ class NetImage extends StatelessWidget {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Image.network(
       url,
+      headers: url.startsWith('http') ? serverImageHeaders : null,
       fit: fit,
       semanticLabel: semanticLabel,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {

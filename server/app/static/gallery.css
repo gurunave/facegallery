@@ -24,6 +24,7 @@
   --heather: #8e74b0;
   --heather-soft: #e5deef;
   --line: #d3ddd8;
+  --alert: #8a3f37;
   --backdrop: #111714;
   --on-backdrop: #e4ece8;
   --on-backdrop-soft: #a3b2ab;
@@ -44,6 +45,7 @@
     --heather: #c3b2da;
     --heather-soft: #3a3346;
     --line: #2c3833;
+    --alert: #e8a79e;
   }
 }
 
@@ -82,6 +84,14 @@ h1 {
   letter-spacing: -0.01em;
 }
 .lede { margin: 8px 0 0; color: var(--lichen); max-width: 60ch; }
+
+/* ---- find me ---- */
+.find { margin-top: 18px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.find .button { margin: 0; }
+.find .button.busy { opacity: 0.7; pointer-events: none; }
+.find-note { margin: 0; color: var(--lichen); font-size: 14px; max-width: 42ch; }
+.find-note.alert { color: var(--alert); }
+.button:has(input:focus-visible) { outline: 2px solid var(--eucalyptus); outline-offset: 3px; }
 
 /* ---- faces ----------------------------------------------------------- */
 .faces { max-width: 1200px; margin: 0 auto; }
@@ -147,7 +157,9 @@ h1 {
 }
 .filterbar[hidden] { display: none; }
 .filterbar p { margin: 0; font: 450 20px/1.3 var(--serif); }
+.filter-actions { display: flex; gap: 14px; flex-wrap: wrap; }
 .text-button {
+  text-decoration: none;
   border: 0; background: none; padding: 4px 2px;
   color: var(--eucalyptus); font-weight: 600; cursor: pointer;
 }
@@ -241,6 +253,9 @@ main { max-width: 1200px; margin: 0 auto; padding: 6px var(--gutter) 64px; }
 }
 .viewer-bar .button { margin: 0; min-height: 44px; }
 .button-light { background: var(--on-backdrop); color: var(--backdrop); }
+.button-ghost { background: rgba(255, 255, 255, 0.1); color: var(--on-backdrop); }
+.button-ghost[hidden] { display: none; }
+.viewer-actions { display: flex; gap: 10px; }
 .icon-button {
   width: 48px;
   height: 48px;

@@ -42,6 +42,41 @@ or several to see photos they're in together. The filter is kept in the address
 own every few seconds. Tap a photo to view it full size, swipe or use the arrow keys to
 move between photos, and Save photo to download it. Its files are in `server/app/static`.
 
+- **Find my photos:** guests take a selfie; the server finds who they are and the gallery
+  shows their photos. The selfie is only compared, never saved.
+- **Download all:** with faces chosen, downloads all those photos as one zip file.
+- **Share:** in the photo viewer, shares the photo to WhatsApp and other apps. Browsers
+  only allow this on `https` pages, so on a plain `http` booth network only Save shows.
+- The page title is the current event's name.
+
+### Live screen
+
+Open `http://<server>:8000/live` on a TV or laptop beside the booth. Each new photo shows
+as soon as it arrives, marked "Just taken"; in between it cycles through the latest 30.
+A QR code in the corner opens the gallery. Hidden photos never appear.
+
+### Admin PIN
+
+Start the server with `ADMIN_PIN` set (any text; longer is safer) and uploading, deleting,
+renaming, hiding, merging and managing events all need it. Viewing (the gallery, live
+screen, selfie search and downloads) stays open to guests. Ten wrong PINs from one device
+within five minutes lock that device out for five minutes. In the app, enter the PIN in
+Settings → Server address and PIN. Without `ADMIN_PIN`, anyone on the network can make
+changes, so set one before guests join the network.
+
+```bash
+ADMIN_PIN=choose-something uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000
+```
+
+On Windows PowerShell: `$env:ADMIN_PIN="choose-something"` before starting the server.
+
+### Events
+
+Each event keeps its own photos and people (the same face at two events is two people).
+New photos go to the current event, and the gallery and live screen show it. In the app,
+Settings → Events: start a new event, switch, rename or delete one, or delete everything.
+Data from before events existed moves into an event called "My event".
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DATA_DIR` | `server/data` | Where the database, photos and thumbnails are stored |
@@ -50,22 +85,40 @@ move between photos, and Save photo to download it. Its files are in `server/app
 | `FACE_MIN_SCORE` | `0.6` | Faces the detector is less sure about are ignored |
 | `MAX_UPLOAD_MB` | `20` | Largest upload accepted |
 | `MAX_IMAGE_SIDE` | `2048` | Photos are downscaled to this size |
+| `ADMIN_PIN` | (none) | When set, uploads and all changes need it in the `X-Admin-Pin` header |
 | `CORS_ORIGINS` | `*` | Comma-separated origins allowed to call the API from a browser |
 
 ### API
 
+🔒 needs the admin PIN when one is set. Lists default to the current event; pass
+`event=` for another. `include_hidden=true` (🔒) also lists hidden photos.
+
 | Method | Path | |
 | --- | --- | --- |
-| `POST` | `/photos` | Upload a photo (multipart field `file`); returns the faces and who they were filed under |
-| `GET` | `/` | The guest gallery page |
+| `GET` | `/` · `/live` | The guest gallery, and the live screen |
+| `GET` | `/gallery-qr.svg` | QR code for the gallery at the address the request came to |
+| `GET` | `/health` | `{"status": "ok", "pin_required": …}` |
+| `GET` | `/admin` | 204 when the `X-Admin-Pin` header is right, else 401 |
+| `POST` 🔒 | `/photos` | Upload a photo (multipart field `file`); returns the faces and who they were filed under |
 | `GET` | `/photos` | Photos, newest first (`limit`, `offset`). Repeat `person=` to get only photos with all those people. The total is in the `X-Total-Count` header |
+| `GET` | `/photos.zip` | The same photos (with `person=`) as one zip file |
 | `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image (`?download=true` to save it as a file) |
 | `GET` | `/photos/{id}/preview` | A copy at most 720 px, for grids |
-| `DELETE` | `/photos/{id}` | Delete a photo; people left with no photos are removed |
+| `PATCH` 🔒 | `/photos/{id}` | Hide from guests or show again: `{"hidden": true}` |
+| `DELETE` 🔒 | `/photos/{id}` | Delete a photo; people left with no photos are removed |
+| `POST` | `/search` | Who is in this selfie (multipart `file`)? `{"person_id": 3, "faces_found": 1}`; nothing is stored |
 | `GET` | `/persons` | Everyone found, most photographed first |
 | `GET` | `/persons/{id}` | One person with all their photos |
-| `PATCH` | `/persons/{id}` | Rename: `{"name": "Asha"}` |
+| `PATCH` 🔒 | `/persons/{id}` | Rename: `{"name": "Asha"}` |
+| `POST` 🔒 | `/persons/{id}/merge` | Same person found twice: `{"into": 7}` moves all their faces to 7 |
+| `DELETE` 🔒 | `/persons/{id}` | Delete a person and every photo they are in, group photos included |
 | `GET` | `/faces/{id}/thumb` | Square face thumbnail |
+| `PATCH` 🔒 | `/faces/{id}` | Fix who a face is: `{"person_id": 7}`, or `null` for someone new |
+| `GET` | `/event` | The current event's id and name |
+| `GET` · `POST` 🔒 | `/events` | All events with counts · start a new one (it becomes current): `{"name": "Wedding"}` |
+| `PATCH` 🔒 | `/events/{id}` | Rename or make current: `{"name": "…", "active": true}` |
+| `DELETE` 🔒 | `/events/{id}` | Delete an event with all its photos and people |
+| `DELETE` 🔒 | `/data?confirm=everything` | Delete every event, photo and person |
 
 ### Tests
 
@@ -109,21 +162,36 @@ Tests: `flutter analyze && flutter test`
 ### Photo booth
 
 1. Start the server, and put the phone and the server on the same Wi-Fi.
-2. In the app, set the server address (server button on Add photo).
+2. In the app, open Settings (top right of Add photo) and set the server address, and
+   the admin PIN if the server has one. Start a new event there if you like.
 3. Pair the Bluetooth shutter remote with the phone in the phone's Bluetooth settings.
 4. On Add photo, open **Photo booth**. The screen shows the live camera and stays on.
 5. Each press of the remote takes a photo. It uploads in the background while the booth
    keeps shooting; the pill at the bottom shows what's uploading. If the server can't be
    reached, photos wait on the phone and upload when it's back.
 6. Guests scan the QR code on screen to open the gallery. The QR button hides it.
+7. Optional: open the live screen (`/live`) on a TV by the booth.
 
 Notes:
 - Remotes act as a keyboard. Volume up (the usual one), volume down, Enter, Space, the
   camera key and play/pause all take a photo, and the volume doesn't change while the
   booth is open. Presses less than 0.8 s apart count as one.
+- The timer button sets a countdown: off, 3 or 5 seconds, so whoever holds the remote
+  can put it away before the photo. The choice is remembered.
 - The back camera is used by default (better photos). The switch button changes to the
   front camera, so people can see themselves, and the choice is remembered.
 - Leaving the booth asks first, and warns if photos are still uploading.
+- If uploads fail because of the admin PIN, the status pill says so; tap it to enter the
+  PIN without leaving the booth.
+
+### Managing photos in the app
+
+- **Hide a photo:** open it and tap the eye. Hidden photos stay in the app, marked
+  "Hidden", but leave the gallery, live screen and downloads.
+- **Delete:** the bin on a photo, or Delete person on a person's page (all their photos).
+- **Wrong person on a face:** open the photo and hold the face, then choose who it is or
+  "Someone new".
+- **Same person found twice:** on one of them, tap Same person as… and pick the other.
 - Remotes work on Android. iPhones keep volume buttons to themselves, so on iOS only
   remotes that send Enter or Space work; use the on-screen button otherwise.
 
@@ -137,6 +205,5 @@ Colours, type and shapes live in `app/lib/theme.dart`. Light and dark follow the
 
 ## Next steps
 
-- Merge two people the model split, and move a wrongly filed face.
 - Sign-in, so each user only sees their own photos.
 - Store photos in object storage and embeddings in a vector database (e.g. Postgres with pgvector) once there are many photos.
