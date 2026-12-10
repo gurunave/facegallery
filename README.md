@@ -81,7 +81,7 @@ Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. F
   PIN (typed once per phone), set a time when the link stops working, and turn guest
   downloads on or off.
 - **Live screen**: turn it on or off, give it its own PIN, set seconds per photo, show only
-  starred photos, switch between the Christmas and plain themes, and set the title and message.
+  starred photos, pick a theme (five animated Christmas looks made for a TV across the room: Attitude of Gratitude, Winter Wonderland, Silent Night, Merry & Bright and Warm Wishes, plus Gold, Party, Bright and Plain), and set the title and message.
   With a live screen PIN, the screen keeps working while the gallery is closed or locked.
 - **Events**: start, rename, switch and delete events, with a QR code, gallery link and ZIP per event.
 - **People**: rename, merge, delete, and download a person's photos as a ZIP.

@@ -424,11 +424,13 @@ body.awake { cursor: auto; }
 body.awake .fullscreen, .fullscreen:focus-visible { opacity: 1; }
 
 /* ---- themes ----------------------------------------------------------- */
-/* Every theme but Christmas drops the tree, lights, baubles and ribbon. */
-body:not(.theme-christmas) .lights,
+/* The tree and baubles belong to the Gratitude look; lights, holly and the gift ribbon
+   also dress some of the other Christmas looks. */
 body:not(.theme-christmas) .deco,
-body:not(.theme-christmas) .sprig,
-body:not(.theme-christmas) .ribbon { display: none; }
+body:not(.theme-christmas):not(.theme-fireside) .lights,
+body.theme-plain .sprig, body.theme-gold .sprig, body.theme-party .sprig, body.theme-bright .sprig,
+body.theme-plain .ribbon, body.theme-gold .ribbon, body.theme-party .ribbon, body.theme-bright .ribbon,
+body.theme-frost .ribbon, body.theme-starlight .ribbon { display: none; }
 
 /* plain: no decorations at all */
 body.theme-plain {
@@ -529,10 +531,277 @@ body.theme-bright .countdown { background: radial-gradient(circle, rgba(255, 255
 body.theme-bright .live-pin input { background: #fff; }
 body.theme-bright .waiting-mark svg { filter: none; }
 
+/* ---- animated Christmas scenery (frost, starlight, candycane, fireside) ----
+   Built for a TV across the room: big, slow shapes, and only transform and opacity
+   animate, so low-power TV browsers can keep it smooth. live.js adds the pieces. */
+.fx { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.fx > span { position: absolute; display: block; }
+.fx svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.fx .side { transition: opacity 900ms ease; }
+body.walling .fx .side { opacity: 0; }
+
+/* -- Winter wonderland: icy night, northern lights, icicles, big turning snowflakes -- */
+body.theme-frost {
+  --gold: #bfe6ff;
+  --gold-deep: #6fa8d6;
+  --cranberry: #2f6fb8;
+  --cranberry-deep: #1d4c86;
+  --on-backdrop: #f2f8ff;
+  --soft: #a9c3dc;
+  --paper: #f7fbff;
+  --ink: #12304f;
+  --muted: #5a7189;
+  --frame: rgba(214, 238, 255, 0.9);
+  --glow: rgba(150, 210, 255, 0.75);
+  background:
+    radial-gradient(ellipse 90% 45% at 50% 112%, #2b5d8c 0, transparent 70%),
+    linear-gradient(180deg, #050d1c 0%, #0b2140 55%, #12345a 100%);
+}
+body.theme-frost .snow { opacity: 0.6; }
+.aurora {
+  left: -20vw; width: 140vw; height: 46vh; top: -6vh;
+  border-radius: 50%;
+  opacity: 0.42;
+  filter: blur(6vmin);
+  animation: aurora 26s ease-in-out infinite alternate;
+}
+.aurora.a { background: linear-gradient(100deg, transparent 10%, #2fe0b0 35%, #3fa7ff 60%, transparent 85%); transform: rotate(-6deg); }
+.aurora.b {
+  top: 4vh; opacity: 0.3;
+  background: linear-gradient(80deg, transparent 15%, #9b6bff 40%, #2fe0b0 65%, transparent 90%);
+  animation-duration: 34s; animation-delay: -12s;
+}
+@keyframes aurora {
+  0% { transform: translate3d(-8vw, 0, 0) rotate(-6deg) scaleY(0.8); }
+  50% { transform: translate3d(4vw, 2vh, 0) rotate(-2deg) scaleY(1.15); }
+  100% { transform: translate3d(10vw, -1vh, 0) rotate(-8deg) scaleY(0.9); }
+}
+.icicles {
+  top: 0; left: 0; right: 0; height: 7vmin;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='i' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f4fbff'/%3E%3Cstop offset='1' stop-color='%23a9d8ff' stop-opacity='.15'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23i)' d='M0 0h120v6c-3 0-4 2-5 8-1-6-3-8-6-8-2 0-3 4-4 26-1-22-3-26-6-26s-4 3-5 12c-1-9-3-12-6-12-2 0-3 2-4 6-1-4-2-6-5-6-3 0-4 5-5 20-1-15-3-20-6-20s-4 2-5 9c-1-7-3-9-6-9-2 0-3 4-4 16-1-12-3-16-6-16-3 0-4 2-5 5-1-3-2-5-5-5-3 0-4 4-5 30C30 10 29 6 26 6s-4 2-5 10c-1-8-3-10-6-10-2 0-3 3-4 8-1-5-3-8-6-8-2 0-4 2-5 4z'/%3E%3C/svg%3E") 0 0 / 30vmin 100% repeat-x;
+  filter: drop-shadow(0 0 0.8vmin rgba(180, 225, 255, 0.5));
+}
+.flake {
+  top: -8vmin; left: var(--x);
+  width: var(--s); height: var(--s);
+  color: #fff;
+  opacity: var(--o);
+  animation: flake-fall var(--t) linear infinite var(--d);
+}
+@keyframes flake-fall {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to { transform: translate3d(var(--dx), 112vh, 0) rotate(300deg); }
+}
+body.theme-frost .theme-title { text-shadow: 0 0 3vmin rgba(150, 210, 255, 0.45); }
+body.theme-frost .theme-kicker { color: #d8efff; }
+body.theme-frost .shot { filter: drop-shadow(0 0 0.5vmin rgba(214, 238, 255, 0.95)) drop-shadow(0 0 3vmin rgba(120, 190, 255, 0.35)) drop-shadow(0 2vmin 4vmin rgba(0, 0, 0, 0.5)); }
+body.theme-frost .tag { color: #fff; }
+body.theme-frost .code { box-shadow: 0 0 0 0.35vmin #d6eeff, 0 0 4vmin rgba(150, 210, 255, 0.35), 0 1.6vmin 4vmin rgba(0, 0, 0, 0.5); }
+body.theme-frost .waiting-mark svg { fill: #d6eeff; }
+
+/* -- Silent night: midnight blue, twinkling stars, a guiding star, shooting stars -- */
+body.theme-starlight {
+  --gold: #f3d27a;
+  --gold-deep: #c49a3c;
+  --cranberry: #3a3f8f;
+  --cranberry-deep: #252a6b;
+  --on-backdrop: #f4f1ff;
+  --soft: #b7b4d6;
+  --paper: #fbf8f0;
+  --ink: #1d2150;
+  --muted: #5f6288;
+  --frame: rgba(243, 210, 122, 0.8);
+  --glow: rgba(243, 210, 122, 0.7);
+  background:
+    radial-gradient(ellipse 60% 50% at 14% 16%, rgba(243, 210, 122, 0.12), transparent 70%),
+    radial-gradient(ellipse 120% 80% at 50% 0%, #1d2466 0%, transparent 70%),
+    linear-gradient(180deg, #080a22 0%, #0d1236 60%, #151a45 100%);
+}
+body.theme-starlight .snow { display: none; }
+.star {
+  left: var(--x); top: var(--y);
+  width: var(--s); height: var(--s);
+  border-radius: 50%;
+  background: #fff8e6;
+  box-shadow: 0 0 6px 1px rgba(255, 244, 210, 0.7);
+  animation: star-twinkle var(--t) ease-in-out infinite var(--d);
+}
+@keyframes star-twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.7); } 50% { opacity: 1; transform: scale(1.15); } }
+.guiding { left: 6vw; top: 9vh; width: 22vmin; height: 22vmin; }
+.guiding > span { position: absolute; inset: 0; display: block; }
+.guiding .halo {
+  inset: -30%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 236, 180, 0.45) 0, rgba(243, 210, 122, 0.12) 35%, transparent 65%);
+  animation: halo 5s ease-in-out infinite;
+}
+@keyframes halo { 50% { opacity: 0.55; transform: scale(0.9); } }
+.guiding .rays { animation: spin 90s linear infinite; filter: drop-shadow(0 0 1vmin rgba(255, 230, 160, 0.9)); }
+.guiding .rays.slow { opacity: 0.4; transform: rotate(22deg) scale(0.75); animation: spin-back 140s linear infinite; }
+.guiding .core {
+  inset: 42%;
+  border-radius: 50%;
+  background: #fffdf3;
+  box-shadow: 0 0 2vmin 1vmin #fff3c4, 0 0 6vmin 2vmin rgba(243, 210, 122, 0.7);
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes spin-back { from { transform: rotate(22deg) scale(0.75); } to { transform: rotate(-338deg) scale(0.75); } }
+.shooting {
+  top: var(--y); left: 0;
+  width: 22vmin; height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 248, 225, 0.95));
+  opacity: 0;
+  animation: shoot 16s linear infinite var(--d);
+}
+.shooting.late { animation-duration: 23s; }
+@keyframes shoot {
+  0% { opacity: 0; transform: translate3d(20vw, 0, 0) rotate(18deg); }
+  1% { opacity: 1; }
+  6% { opacity: 0; transform: translate3d(70vw, 16vh, 0) rotate(18deg); }
+  100% { opacity: 0; transform: translate3d(70vw, 16vh, 0) rotate(18deg); }
+}
+.hills {
+  left: 0; right: 0; bottom: 0; height: 22vh;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 220' preserveAspectRatio='none'%3E%3Cpath fill='%23182057' d='M0 120C200 70 360 90 520 120s330 40 520 0 360-60 560-20v120H0z'/%3E%3Cpath fill='%230c1033' d='M0 170c180-40 380-30 560 0s420 30 620-10 300-30 420-10v70H0z'/%3E%3Cg fill='%230c1033'%3E%3Cpath d='M120 170l22-70 22 70zM150 172l16-52 16 52zM1380 165l24-78 24 78zM1418 168l16-50 16 50zM760 176l14-44 14 44z'/%3E%3C/g%3E%3C/svg%3E") bottom / 100% 100% no-repeat;
+}
+body.theme-starlight .theme-title { text-shadow: 0 0 3vmin rgba(243, 210, 122, 0.3); }
+body.theme-starlight .sprig { filter: saturate(0.7); }
+body.theme-starlight .shot { filter: drop-shadow(0 0 0.4vmin rgba(243, 210, 122, 0.95)) drop-shadow(0 0 3vmin rgba(243, 210, 122, 0.25)) drop-shadow(0 2vmin 4vmin rgba(0, 0, 0, 0.6)); }
+body.theme-starlight .tag { color: #fff6e0; }
+
+/* -- Merry and bright: candy cane stripes, spinning peppermints, falling sprinkles -- */
+body.theme-candycane {
+  --gold: #d42a3c;
+  --gold-deep: #a81e2e;
+  --cranberry: #d42a3c;
+  --cranberry-deep: #a81e2e;
+  --on-backdrop: #3b1418;
+  --soft: #8a5459;
+  --paper: #ffffff;
+  --ink: #3b1418;
+  --muted: #8a6a6c;
+  --frame: #ffffff;
+  --glow: rgba(255, 255, 255, 0.95);
+  color-scheme: light;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(255, 214, 220, 0.9) 0, transparent 38%),
+    radial-gradient(circle at 88% 82%, rgba(204, 238, 220, 0.9) 0, transparent 42%),
+    #fff7f2;
+}
+body.theme-candycane .snow { display: none; }
+.stripe { left: 0; right: 0; height: 1.8vmin; overflow: hidden; }
+.stripe.top { top: 0; }
+.stripe.bottom { bottom: 0; }
+.stripe i {
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: calc(100% + 6vmin);
+  background: linear-gradient(45deg, #d42a3c 25%, #fff 25%, #fff 50%, #d42a3c 50%, #d42a3c 75%, #fff 75%) 0 0 / 6vmin 6vmin;
+  animation: stripe-slide 3s linear infinite;
+}
+.stripe.bottom i { animation-direction: reverse; }
+@keyframes stripe-slide { to { transform: translate3d(-6vmin, 0, 0); } }
+.mint { left: var(--x); top: var(--y); width: var(--s); height: var(--s); filter: drop-shadow(0 1.2vmin 1.6vmin rgba(120, 30, 40, 0.25)); }
+.mint > span { position: absolute; inset: 0; display: block; animation: spin var(--t) linear infinite; }
+.mint::after {
+  content: "";
+  position: absolute; left: 18%; top: 14%; width: 34%; height: 18%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  transform: rotate(-30deg);
+}
+.sprinkle {
+  top: -3vmin; left: var(--x);
+  width: 0.7vmin; height: 2vmin; min-width: 4px; min-height: 11px;
+  border-radius: 1vmin;
+  background: var(--c);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  opacity: 0.85;
+  animation: sprinkle-fall var(--t) linear infinite var(--d);
+}
+@keyframes sprinkle-fall {
+  from { transform: translate3d(0, 0, 0) rotate(var(--r)); }
+  to { transform: translate3d(3vw, 108vh, 0) rotate(calc(var(--r) + 540deg)); }
+}
+body.theme-candycane .theme-title { text-shadow: none; font-weight: 500; }
+body.theme-candycane .theme-kicker { color: #2e9e6b; }
+body.theme-candycane .shot { filter: drop-shadow(0 0 0.8vmin #fff) drop-shadow(0 0 0.8vmin #fff) drop-shadow(0 1.6vmin 3vmin rgba(120, 30, 40, 0.25)); }
+body.theme-candycane .cell { box-shadow: 0 0 0 0.8vmin #fff, 0 1.4vmin 3vmin rgba(120, 30, 40, 0.2); }
+body.theme-candycane .tag span { color: #ffe08a; }
+body.theme-candycane .names { color: #2e9e6b; }
+body.theme-candycane .code { box-shadow: 0 0 0 0.35vmin #d42a3c, 0 1.6vmin 4vmin rgba(120, 30, 40, 0.18); }
+body.theme-candycane .ribbon { background: #2e9e6b; box-shadow: 0 0 0 0.25vmin #fff inset; }
+body.theme-candycane .countdown { background: radial-gradient(circle, rgba(255, 255, 255, 0.4), rgba(255, 247, 242, 0.88)); }
+body.theme-candycane .live-pin input { background: #fff; }
+body.theme-candycane .waiting-mark svg { filter: none; }
+
+/* -- Fireside: warm room, flickering hearth glow, rising embers, hanging stockings -- */
+body.theme-fireside {
+  --gold: #f2b866;
+  --gold-deep: #c98a3a;
+  --cranberry: #c0392b;
+  --cranberry-deep: #8e2a1f;
+  --on-backdrop: #fbefe0;
+  --soft: #d9bca2;
+  --paper: #fdf6ec;
+  --ink: #3b2216;
+  --muted: #7b5e4c;
+  --frame: rgba(242, 184, 102, 0.85);
+  --glow: rgba(255, 160, 80, 0.7);
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 40%, rgba(242, 184, 102, 0.1), transparent 70%),
+    linear-gradient(180deg, #170b08 0%, #24110c 55%, #301409 100%);
+}
+body.theme-fireside .snow { display: none; }
+.glow {
+  left: -10vw; right: -10vw; bottom: -30vh; height: 70vh;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 60%, rgba(255, 140, 50, 0.55) 0, rgba(220, 70, 30, 0.22) 40%, transparent 70%);
+  transform-origin: 50% 100%;
+}
+.glow.flicker {
+  left: 10vw; right: 10vw; height: 55vh;
+  background: radial-gradient(ellipse at 50% 70%, rgba(255, 190, 90, 0.5) 0, rgba(255, 120, 40, 0.16) 45%, transparent 70%);
+  animation: flicker 4.2s steps(1, end) infinite, breathe-glow 7s ease-in-out infinite;
+}
+@keyframes flicker {
+  0% { opacity: 0.85; } 9% { opacity: 1; } 17% { opacity: 0.7; } 26% { opacity: 0.95; }
+  38% { opacity: 0.78; } 47% { opacity: 1; } 61% { opacity: 0.82; } 72% { opacity: 0.96; } 86% { opacity: 0.74; }
+}
+@keyframes breathe-glow { 50% { transform: scale(1.06, 1.12); } }
+.ember {
+  bottom: -2vh; left: var(--x);
+  width: var(--s); height: var(--s);
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff3c4 0, #ffb347 45%, rgba(255, 90, 30, 0) 75%);
+  opacity: 0;
+  animation: ember-rise var(--t) ease-out infinite var(--d);
+}
+@keyframes ember-rise {
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  12% { opacity: 1; }
+  60% { opacity: 0.8; transform: translate3d(calc(var(--dx) * -0.6), calc(var(--h) * -0.6), 0); }
+  100% { opacity: 0; transform: translate3d(var(--dx), calc(var(--h) * -1), 0) scale(0.4); }
+}
+.sock {
+  top: 0; left: var(--x);
+  width: 0; height: var(--len);
+  border-left: 1px solid rgba(242, 184, 102, 0.6);
+  transform-origin: top center;
+  animation: sway 5.5s ease-in-out infinite var(--d);
+}
+.sock svg { position: absolute; top: 100%; left: -3.6vmin; width: 7.5vmin; height: 12.5vmin; filter: drop-shadow(0 1vmin 1.4vmin rgba(0, 0, 0, 0.45)); }
+body.theme-fireside .lights { background: none; }
+body.theme-fireside .theme-title { text-shadow: 0 0 3vmin rgba(255, 160, 80, 0.35); }
+body.theme-fireside .shot { filter: drop-shadow(0 0 0.5vmin rgba(242, 184, 102, 0.9)) drop-shadow(0 0 3vmin rgba(255, 140, 60, 0.25)) drop-shadow(0 2vmin 4vmin rgba(0, 0, 0, 0.6)); }
+body.theme-fireside .tag { color: #fff3e0; }
+
 @media (prefers-reduced-motion: reduce) {
   .shot { transition: opacity 300ms linear; transform: none; }
   .waiting-mark, .bulb, .snow::before, .snow::after, .hang, .tree-lights circle,
   body.theme-party::before, body.theme-party::after, .countdown-num { animation: none; }
+  .fx > span, .fx > span > span, .stripe i { animation: none; }
+  .flake, .sprinkle, .shooting, .ember { display: none; }
   .cell img { transition: opacity 300ms linear; transform: none; }
   .thanks { transition: none; }
 }

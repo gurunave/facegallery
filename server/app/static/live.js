@@ -46,6 +46,46 @@ const THEMES = {
       "Gratitude turns what we have into enough",
     ],
   },
+  frost: {
+    kicker: "Season's greetings",
+    title: "Winter <em>Wonderland</em>",
+    lines: [
+      "Snowflakes fall, memories stay",
+      "Thankful for every warm smile on a cold night",
+      "Grateful for the magic of the season",
+      "Thank you for being here",
+    ],
+  },
+  starlight: {
+    kicker: "All is calm, all is bright",
+    title: "Silent <em>Night</em>",
+    lines: [
+      "Grateful under the same stars",
+      "Thankful for every shining moment",
+      "Wishing you peace and joy",
+      "Thank you for lighting up tonight",
+    ],
+  },
+  candycane: {
+    kicker: "Happy holidays",
+    title: "Merry &amp; <em>Bright</em>",
+    lines: [
+      "Sweet moments, captured",
+      "Thankful for every sweet smile",
+      "Joy to all, and to all a good photo",
+      "Thank you for being here",
+    ],
+  },
+  fireside: {
+    kicker: "Home for the holidays",
+    title: "Warm <em>Wishes</em>",
+    lines: [
+      "Gathered close, grateful hearts",
+      "The best gifts are the people around us",
+      "Here's to cozy moments together",
+      "Thank you for sharing the season",
+    ],
+  },
   plain: { kicker: "", title: "Attitude of <em>Gratitude</em>", lines: ["Thank you for being here", "Every smile counts"] },
   gold: {
     kicker: "Welcome",
@@ -92,7 +132,9 @@ async function loadConfig() {
   SHOW_MS = live.interval * 1000;
   const theme = themeOf();
   document.body.className = document.body.className.replace(/\btheme-\S+/g, "").trim();
-  document.body.classList.add(`theme-${THEMES[live.theme] ? live.theme : "christmas"}`);
+  const themeName = THEMES[live.theme] ? live.theme : "christmas";
+  document.body.classList.add(`theme-${themeName}`);
+  buildFx(themeName);
   document.body.classList.toggle("motion", live.motion && !reduceMotion);
   kickerText.textContent = theme.kicker;
   if (live.title) titleEl.textContent = live.title;
@@ -500,6 +542,112 @@ function nextThanks() {
     thanksEl.textContent = lines[thanksIndex];
     thanksEl.classList.remove("fade");
   }, 600);
+}
+
+// ---- scenery for the other Christmas looks ---------------------------------------
+// A few dozen absolutely placed elements, animated with CSS transforms and opacity only,
+// so a TV's browser can hand the motion to its GPU. Built once per theme change.
+
+const fxEl = $("fx");
+let fxTheme = null;
+
+function seeded(seed) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}
+
+function fxNode(cls, vars, html = "") {
+  const el = document.createElement("span");
+  el.className = cls;
+  for (const [k, v] of Object.entries(vars)) el.style.setProperty(`--${k}`, v);
+  el.innerHTML = html;
+  return el;
+}
+
+const svgUse = (id) => `<svg><use href="#${id}"/></svg>`;
+
+const FX = {
+  frost(rand) {
+    const out = [fxNode("aurora a", {}), fxNode("aurora b", {}), fxNode("icicles", {})];
+    for (let i = 0; i < 26; i++) {
+      const size = 1.6 + rand() * rand() * 5;
+      out.push(fxNode("flake", {
+        x: `${(rand() * 100).toFixed(1)}vw`,
+        s: `${size.toFixed(2)}vmin`,
+        t: `${(14 + (6 - size) * 3 + rand() * 8).toFixed(1)}s`,
+        d: `${(-rand() * 30).toFixed(1)}s`,
+        dx: `${((rand() - 0.5) * 16).toFixed(1)}vw`,
+        o: (0.45 + size / 12).toFixed(2),
+      }, svgUse("flake")));
+    }
+    return out;
+  },
+  starlight(rand) {
+    const out = [];
+    for (let i = 0; i < 70; i++) {
+      out.push(fxNode("star", {
+        x: `${(rand() * 100).toFixed(1)}vw`,
+        y: `${(rand() * rand() * 95).toFixed(1)}vh`,
+        s: `${(1.5 + rand() * 2.5).toFixed(1)}px`,
+        t: `${(2.5 + rand() * 4).toFixed(1)}s`,
+        d: `${(-rand() * 6).toFixed(1)}s`,
+      }));
+    }
+    out.push(fxNode("guiding side", {}, `<span class="halo"></span><span class="rays">${svgUse("rays")}</span><span class="rays slow">${svgUse("rays")}</span><span class="core"></span>`));
+    out.push(fxNode("shooting", { y: "14vh", d: "-3s" }), fxNode("shooting late", { y: "30vh", d: "-11s" }));
+    out.push(fxNode("hills", {}));
+    return out;
+  },
+  candycane(rand) {
+    const out = [fxNode("stripe top", {}, "<i></i>"), fxNode("stripe bottom", {}, "<i></i>")];
+    const mints = [
+      { x: "-4vmin", y: "34vh", s: "20vmin", t: "36s" },
+      { x: "7vmin", y: "64vh", s: "10vmin", t: "-24s" },
+      { x: "calc(100vw - 14vmin)", y: "18vh", s: "18vmin", t: "-30s" },
+      { x: "calc(100vw - 9vmin)", y: "44vh", s: "9vmin", t: "22s" },
+    ];
+    for (const m of mints) out.push(fxNode("mint side", m, `<span>${svgUse("peppermint")}</span>`));
+    for (let i = 0; i < 22; i++) {
+      out.push(fxNode("sprinkle", {
+        x: `${(rand() * 100).toFixed(1)}vw`,
+        c: ["#d42a3c", "#2e9e6b", "#f2b84b", "#ffffff"][i % 4],
+        t: `${(16 + rand() * 12).toFixed(1)}s`,
+        d: `${(-rand() * 28).toFixed(1)}s`,
+        r: `${Math.round(rand() * 360)}deg`,
+      }));
+    }
+    return out;
+  },
+  fireside(rand) {
+    const out = [fxNode("glow", {}), fxNode("glow flicker", {})];
+    const socks = [
+      { x: "5vw", len: "12vh", sock: "#b3263a", d: "0s" },
+      { x: "11.5vw", len: "18vh", sock: "#2f7a4f", d: "-1.6s" },
+      { x: "88vw", len: "16vh", sock: "#2f7a4f", d: "-0.8s" },
+      { x: "94.5vw", len: "10vh", sock: "#b3263a", d: "-2.4s" },
+    ];
+    for (const s of socks) out.push(fxNode("sock side", s, svgUse("stocking")));
+    for (let i = 0; i < 34; i++) {
+      out.push(fxNode("ember", {
+        x: `${(4 + rand() * 92).toFixed(1)}vw`,
+        s: `${(0.45 + rand() * 0.6).toFixed(2)}vmin`,
+        t: `${(7 + rand() * 7).toFixed(1)}s`,
+        d: `${(-rand() * 14).toFixed(1)}s`,
+        dx: `${((rand() - 0.5) * 10).toFixed(1)}vw`,
+        h: `${(40 + rand() * 40).toFixed(0)}vh`,
+      }));
+    }
+    return out;
+  },
+};
+
+function buildFx(theme) {
+  if (theme === fxTheme) return;
+  fxTheme = theme;
+  const make = FX[theme];
+  fxEl.replaceChildren(...(make ? make(seeded(20261225)) : []));
 }
 
 let resizeTimer = null;
