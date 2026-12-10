@@ -155,6 +155,15 @@ pytest                                         # fast, uses a fake face engine
 RUN_MODEL_TESTS=1 pytest tests/test_model.py   # real InsightFace model
 ```
 
+## Sharing outside the party Wi-Fi
+
+Guests share photos with the WhatsApp button, a copied link, or a QR code. Those links use the
+address the guest opened, so by default they only work on the party Wi-Fi. If the gallery can be
+reached from the internet (for example through a tunnel), paste its https address into
+**Admin → Gallery access → Public gallery address**. Shared links and QR codes then use that
+address, and a shared photo link shows a preview in WhatsApp. An open gallery is needed for the
+preview: a gallery PIN keeps photos private, so the preview is left out.
+
 ## Run the app
 
 ```bash

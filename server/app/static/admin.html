@@ -168,6 +168,12 @@
           <input type="checkbox" name="favourites_enabled">
           <span>Guests can heart photos and keep favourites on their phone</span>
         </label>
+        <h3>Sharing outside the party Wi-Fi</h3>
+        <label class="field">
+          <span>Public gallery address</span>
+          <input type="url" name="public_url" maxlength="200" autocomplete="off" placeholder="https://your-tunnel.trycloudflare.com">
+          <small>Optional. When the gallery is reachable from the internet (for example through a Cloudflare Tunnel), paste its https address here. Shared WhatsApp links and QR codes then use it, so they open anywhere. Leave empty to use the Wi-Fi address.</small>
+        </label>
         <div class="form-actions">
           <button class="button" type="submit">Save</button>
           <span class="saved" aria-live="polite"></span>
