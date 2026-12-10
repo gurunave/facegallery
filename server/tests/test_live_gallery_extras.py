@@ -41,6 +41,24 @@ def test_new_looks_are_saved_and_reach_the_pages(pinned):
     assert access["guest_naming"] is False and access["favourites"] is False
 
 
+def test_christmas_tv_themes_are_saved_and_offered_everywhere(pinned):
+    import re
+    import typing
+    from pathlib import Path
+
+    from app.main import AdminConfig
+
+    static = Path(__file__).parent.parent / "app" / "static"
+    allowed = set(typing.get_args(AdminConfig.model_fields["live_theme"].annotation))
+    in_admin = set(re.findall(r'<option value="([a-z]+)"', (static / "admin.html").read_text().split('name="live_theme"')[1].split("</select>")[0]))
+    in_live = set(re.findall(r"^  ([a-z]+): \{", (static / "live.js").read_text(), re.M))
+    assert {"frost", "starlight", "candycane", "fireside"} <= allowed
+    assert allowed == in_admin == in_live
+    for theme in ["frost", "starlight", "candycane", "fireside"]:
+        configure(pinned, live_theme=theme)
+        assert pinned.get("/live/config").json()["theme"] == theme
+
+
 def test_unknown_looks_are_refused(pinned):
     for key, value in [("live_theme", "disco"), ("live_layout", "grid"), ("gallery_theme", "neon"), ("gallery_layout", "list")]:
         assert pinned.put("/admin/settings", json={key: value}, headers=PIN).status_code == 422
