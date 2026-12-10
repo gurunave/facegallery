@@ -6,7 +6,17 @@ const PAGE = 60;
 const POLL_MS = 8000;
 
 const $ = (id) => document.getElementById(id);
+// A link to one event (from the admin page's per-event QR code) stays on that event.
+const FIXED_EVENT = Number(new URLSearchParams(location.search).get("event")) || null;
 const els = {
+  gate: $("gate"),
+  gateTitle: $("gate-title"),
+  gateText: $("gate-text"),
+  gateForm: $("gate-form"),
+  gatePin: $("gate-pin"),
+  gateError: $("gate-error"),
+  content: $("content"),
+  highlights: $("highlights"),
   lede: $("lede"),
   faces: $("faces"),
   filterbar: $("filterbar"),
@@ -48,6 +58,9 @@ const state = {
   viewing: -1,
   eventId: null,
   mine: null, // the person found from this visitor's selfie
+  starred: false, // showing only the highlights the host starred
+  downloads: true,
+  locked: false,
 };
 
 // ---- data -----------------------------------------------------------------
@@ -59,25 +72,34 @@ function readSelection() {
 
 function writeSelection() {
   const params = new URLSearchParams();
+  if (FIXED_EVENT) params.set("event", FIXED_EVENT);
   for (const id of state.selected) params.append("person", id);
   const query = params.toString();
   history.replaceState(null, "", query ? `?${query}` : location.pathname);
 }
 
+function withEvent(params) {
+  if (FIXED_EVENT) params.set("event", FIXED_EVENT);
+  return params;
+}
+
 function photosUrl(offset, limit = PAGE) {
-  const params = new URLSearchParams({ limit, offset });
+  const params = withEvent(new URLSearchParams({ limit, offset }));
   for (const id of state.selected) params.append("person", id);
+  if (state.starred) params.set("status", "starred");
   return `/photos?${params}`;
 }
 
 async function getJson(url) {
   const res = await fetch(url, { cache: "no-store" });
+  // The host closed or locked the gallery while it was open here.
+  if (res.status === 401 || res.status === 403) checkAccess();
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   return { body: await res.json(), total: Number(res.headers.get("X-Total-Count") || 0) };
 }
 
 async function loadPersons() {
-  const { body } = await getJson("/persons");
+  const { body } = await getJson(`/persons?${withEvent(new URLSearchParams())}`);
   const fresh = new Map(body.map((p) => [p.id, p]));
   const changed =
     !state.personsLoaded ||
@@ -102,7 +124,7 @@ async function loadPersons() {
 /// Shows the current event's name. When the booth moves to another event,
 /// starts over with that event's photos; returns true then.
 async function loadEvent() {
-  const { body } = await getJson("/event");
+  const { body } = await getJson(FIXED_EVENT ? `/event?id=${FIXED_EVENT}` : "/event");
   const name = body.name === "My event" ? "Face Gallery" : body.name;
   els.title.textContent = name;
   document.title = name;
@@ -147,11 +169,12 @@ async function loadMore() {
 }
 
 async function poll() {
-  if (document.hidden) return;
+  if (document.hidden || state.locked) return;
   const generation = state.generation;
   try {
     if (await loadEvent()) return;
     await loadPersons();
+    loadHighlights();
     if (generation !== state.generation || state.loading) return;
     const { body, total } = await getJson(photosUrl(0));
     if (generation !== state.generation) return;
@@ -359,23 +382,32 @@ function applySelection() {
 
 function renderFilter() {
   const ids = state.selected;
-  els.filterbar.hidden = ids.length === 0;
-  if (!ids.length) return;
+  els.filterbar.hidden = ids.length === 0 && !state.starred;
+  els.highlights.setAttribute("aria-pressed", String(state.starred));
+  if (!ids.length) {
+    if (state.starred) {
+      els.filterText.textContent = "Highlights";
+      renderDownload();
+    }
+    return;
+  }
   const names = namesOf(ids);
   const others = ids.length - names.length;
   let text;
   if (ids.length === 1 && ids[0] === state.mine) text = "Your photos";
   else if (!names.length) text = ids.length === 1 ? "Photos of this person" : `Photos of these ${ids.length} people together`;
   else text = `Photos ${ids.length > 1 ? "with" : "of"} ${joinNames(names, others)}`;
+  if (state.starred) text = `Highlights: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
   els.filterText.textContent = text;
   renderDownload();
 }
 
 function renderDownload() {
-  const params = new URLSearchParams();
+  const params = withEvent(new URLSearchParams());
   for (const id of state.selected) params.append("person", id);
+  if (state.starred) params.set("status", "starred");
   els.downloadAll.href = `/photos.zip?${params}`;
-  els.downloadAll.hidden = state.total === 0;
+  els.downloadAll.hidden = state.total === 0 || !state.downloads;
   els.downloadAll.textContent = state.total > 1 ? `Download all ${state.total}` : "Download";
 }
 
@@ -429,6 +461,7 @@ function showViewing() {
   els.viewerImg.src = photo.url;
   els.viewerImg.alt = describe(photo);
   els.viewerSave.href = `${photo.url}?download=true`;
+  els.viewerSave.hidden = !state.downloads;
   els.viewerSave.setAttribute("download", `face-gallery-${photo.id}.jpg`);
   // Sharing needs a secure page (https); on a plain-http booth network only Save shows.
   els.viewerShare.hidden = !navigator.share;
@@ -504,7 +537,23 @@ new IntersectionObserver(
   { rootMargin: "800px 0px" },
 ).observe(els.sentinel);
 
-els.clear.addEventListener("click", () => setSelection([]));
+els.clear.addEventListener("click", () => {
+  state.starred = false;
+  setSelection([]);
+});
+els.highlights.addEventListener("click", () => {
+  state.starred = !state.starred;
+  applySelection();
+});
+
+async function loadHighlights() {
+  try {
+    const { total } = await getJson(`/photos?${withEvent(new URLSearchParams({ limit: 1, status: "starred" }))}`);
+    els.highlights.hidden = total === 0 && !state.starred;
+  } catch (err) {
+    console.error(err);
+  }
+}
 
 els.viewerShare.addEventListener("click", async () => {
   const photo = state.photos[state.viewing];
@@ -539,7 +588,7 @@ els.findInput.addEventListener("change", async () => {
   try {
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch("/search", { method: "POST", body: form });
+    const res = await fetch(`/search?${withEvent(new URLSearchParams())}`, { method: "POST", body: form });
     if (!res.ok) throw new Error(`${res.status}`);
     const { person_id: id, faces_found: faces } = await res.json();
     if (id != null) {
@@ -562,8 +611,73 @@ els.findInput.addEventListener("change", async () => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 setInterval(poll, POLL_MS);
 
-renderFilter();
-loadEvent()
-  .catch((err) => console.error(err))
-  .finally(() => loadPersons().catch((err) => console.error(err)));
-loadMore();
+// ---- access: the host can close the gallery, lock it with a PIN, or let the link expire ----
+
+let checking = null;
+function checkAccess() {
+  checking ??= fetch("/access", { cache: "no-store" })
+    .then((res) => res.json())
+    .then(applyAccess)
+    .catch((err) => console.error(err))
+    .finally(() => { checking = null; });
+  return checking;
+}
+
+function applyAccess(access) {
+  state.downloads = access.downloads;
+  const wasLocked = state.locked;
+  state.locked = access.gallery !== "open";
+  els.gate.hidden = !state.locked;
+  els.content.hidden = state.locked;
+  if (state.locked) {
+    if (els.viewer.open) els.viewer.close();
+    els.gateForm.hidden = access.gallery !== "pin";
+    if (access.gallery === "pin") {
+      els.gateTitle.textContent = "Enter the gallery PIN";
+      els.gateText.textContent = "Ask the host for the PIN. You only need to enter it once on this phone.";
+      els.gatePin.focus();
+    } else {
+      els.gateTitle.textContent = access.gallery === "expired" ? "This gallery has ended" : "Back soon";
+      els.gateText.textContent = access.message;
+    }
+  } else if (wasLocked) {
+    begin();
+  }
+  renderDownload();
+}
+
+els.gateForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  els.gateError.textContent = "";
+  try {
+    const res = await fetch("/access", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: els.gatePin.value, scope: "gallery" }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      els.gateError.textContent = typeof data.detail === "string" ? data.detail : "That didn't work. Try again.";
+      return;
+    }
+    els.gatePin.value = "";
+    await checkAccess();
+  } catch (err) {
+    console.error(err);
+    els.gateError.textContent = "Can't reach the gallery. Check your Wi-Fi.";
+  }
+});
+
+// While locked, check now and then whether the host opened the gallery again.
+setInterval(() => { if (state.locked && !document.hidden) checkAccess(); }, POLL_MS * 2);
+
+function begin() {
+  renderFilter();
+  loadEvent()
+    .catch((err) => console.error(err))
+    .finally(() => loadPersons().catch((err) => console.error(err)));
+  loadHighlights();
+  resetPhotos();
+}
+
+checkAccess().then(() => { if (!state.locked) begin(); });

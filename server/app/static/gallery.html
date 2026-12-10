@@ -14,6 +14,19 @@
 <body>
   <a class="skip" href="#grid">Skip to photos</a>
 
+  <main class="gate" id="gate" hidden>
+    <div class="message-mark" aria-hidden="true"></div>
+    <h1 id="gate-title">Face Gallery</h1>
+    <p id="gate-text"></p>
+    <form class="gate-form" id="gate-form" hidden>
+      <label for="gate-pin" class="visually-hidden">Gallery PIN</label>
+      <input id="gate-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" required>
+      <button type="submit" class="button">Open gallery</button>
+      <p class="find-note alert" id="gate-error" aria-live="polite"></p>
+    </form>
+  </main>
+
+  <div id="content">
   <header class="top">
     <h1 id="title">Face Gallery</h1>
     <p class="lede" id="lede">Tap a face to see their photos.</p>
@@ -24,6 +37,7 @@
         <input type="file" id="find-input" accept="image/*" capture="user" class="visually-hidden">
       </label>
       <p class="find-note" id="find-note" aria-live="polite">Take a selfie and we'll show the photos you're in. Your selfie isn't saved.</p>
+      <button type="button" class="text-button highlights" id="highlights" aria-pressed="false" hidden>★ Highlights</button>
     </div>
   </header>
 
@@ -50,6 +64,7 @@
       <button type="button" class="button" id="message-action" hidden></button>
     </div>
   </main>
+  </div>
 
   <dialog class="viewer" id="viewer" aria-label="Photo">
     <div class="viewer-bar">

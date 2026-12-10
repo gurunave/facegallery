@@ -65,12 +65,12 @@
   </div>
 
   <header class="theme">
-    <p class="theme-kicker">
+    <p class="theme-kicker" id="kicker">
       <svg class="sprig" viewBox="0 0 40 24" aria-hidden="true"><use href="#holly"/></svg>
       Merry Christmas
       <svg class="sprig flip" viewBox="0 0 40 24" aria-hidden="true"><use href="#holly"/></svg>
     </p>
-    <h1 class="theme-title">Attitude of <em>Gratitude</em></h1>
+    <h1 class="theme-title" id="theme-title">Attitude of <em>Gratitude</em></h1>
   </header>
 
   <main class="stage" aria-live="polite">
@@ -80,7 +80,13 @@
       <div class="waiting-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.6L21.5 9l-5.3 4.4 1.7 6.9L12 16.6 6.1 20.3l1.7-6.9L2.5 9l6.9-.4z"/></svg>
       </div>
-      <p class="waiting-title">Photos appear here as they're taken</p>
+      <p class="waiting-title" id="waiting-title">Photos appear here as they're taken</p>
+      <form class="live-pin" id="live-pin" hidden>
+        <label for="live-pin-input" class="visually-hidden">PIN</label>
+        <input id="live-pin-input" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" required>
+        <button type="submit">Start</button>
+        <p id="live-pin-error" aria-live="polite"></p>
+      </form>
     </div>
   </main>
 

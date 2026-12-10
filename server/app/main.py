@@ -3,11 +3,15 @@
 Run from the server/ folder:
     uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000
 """
+import hashlib
+import hmac
 import io
 import tempfile
 import uuid
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import segno
@@ -19,7 +23,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from .auth import PinGuard
+from .auth import HEADER, PinGuard
 from .config import Settings
 from .faces import FaceEngine, InsightFaceEngine
 from .grouping import match_faces, normalise
@@ -29,6 +33,12 @@ THUMB_SIZE = 256
 PREVIEW_SIZE = 720
 ZIP_LIMIT = 1000
 STATIC_DIR = Path(__file__).parent / "static"
+BULK_LIMIT = 500
+# Cookies the web pages get after a PIN is typed in. Their value is signed with
+# the server's secret and the PIN, so changing a PIN signs everyone out.
+GALLERY_COOKIE = "fg_gallery"
+LIVE_COOKIE = "fg_live"
+ADMIN_COOKIE = "fg_admin"
 
 
 class FaceOut(BaseModel):
@@ -47,6 +57,8 @@ class PhotoOut(BaseModel):
     height: int
     created_at: str
     hidden: bool
+    pending: bool = False
+    starred: bool = False
     faces: list[FaceOut]
 
 
@@ -75,7 +87,56 @@ class FaceMove(BaseModel):
 
 
 class PhotoUpdate(BaseModel):
-    hidden: bool
+    hidden: bool | None = Field(default=None, description="false also approves a pending photo")
+    starred: bool | None = None
+
+
+class BulkIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=BULK_LIMIT)
+    action: Literal["hide", "show", "approve", "star", "unstar", "delete"]
+
+
+class AdminConfig(BaseModel):
+    """Settings changed from the web admin page, kept in the database."""
+
+    # New photos wait, hidden, until an admin approves them.
+    approval_required: bool = False
+    # Guest gallery
+    gallery_open: bool = True
+    closed_message: str = Field("The gallery is closed for now. Check back soon.", max_length=300)
+    gallery_pin: str = Field("", max_length=32)
+    gallery_expires_at: datetime | None = None
+    downloads_enabled: bool = True
+    # Live screen
+    live_enabled: bool = True
+    live_pin: str = Field("", max_length=32)
+    live_interval: int = Field(7, ge=3, le=120)
+    live_starred_only: bool = False
+    live_theme: Literal["christmas", "plain"] = "christmas"
+    live_title: str = Field("", max_length=120)
+    live_message: str = Field("", max_length=200)
+
+
+class AdminConfigUpdate(BaseModel):
+    approval_required: bool | None = None
+    gallery_open: bool | None = None
+    closed_message: str | None = None
+    gallery_pin: str | None = None
+    gallery_expires_at: datetime | None = None
+    clear_expiry: bool = False
+    downloads_enabled: bool | None = None
+    live_enabled: bool | None = None
+    live_pin: str | None = None
+    live_interval: int | None = None
+    live_starred_only: bool | None = None
+    live_theme: str | None = None
+    live_title: str | None = None
+    live_message: str | None = None
+
+
+class UnlockIn(BaseModel):
+    pin: str = Field(max_length=64)
+    scope: Literal["gallery", "live"] = "gallery"
 
 
 class EventOut(BaseModel):
@@ -106,6 +167,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     engine = engine or InsightFaceEngine(settings.face_model)
     store = Store(settings.data_dir)
     guard = PinGuard(settings.admin_pin)
+    # Each web PIN gets its own lockout, so guessing one doesn't lock the booth out.
+    gallery_guard = PinGuard("")
+    live_guard = PinGuard("")
 
     app = FastAPI(title="facegallery", version="0.2.0")
     app.add_middleware(
@@ -128,6 +192,8 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             height=row["height"],
             created_at=row["created_at"],
             hidden=bool(row["hidden"]),
+            pending=bool(row["pending"]),
+            starred=bool(row["starred"]),
             faces=[
                 FaceOut(
                     id=f["id"],
@@ -159,6 +225,72 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             person_count=row["person_count"],
         )
 
+    # ---- access ----------------------------------------------------------------
+    def config() -> AdminConfig:
+        return AdminConfig.model_validate(store.get_config())
+
+    def token(kind: str, pin: str) -> str:
+        return hmac.new(store.secret(), f"{kind}:{pin}".encode(), hashlib.sha256).hexdigest()
+
+    def has_cookie(request: Request, name: str, kind: str, pin: str) -> bool:
+        value = request.cookies.get(name)
+        return bool(value) and hmac.compare_digest(value, token(kind, pin))
+
+    def admin_viewer(request: Request) -> bool:
+        """An admin looking: the app with its PIN header, or the web admin page's cookie."""
+        if has_cookie(request, ADMIN_COOKIE, "admin", settings.admin_pin):
+            return True
+        return guard.required and guard.is_admin(request)
+
+    def expired(cfg: AdminConfig) -> bool:
+        when = cfg.gallery_expires_at
+        if when is None:
+            return False
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) >= when
+
+    def gallery_status(request: Request, cfg: AdminConfig) -> str:
+        """open, pin (needs the gallery PIN), closed or expired, for a guest."""
+        if not cfg.gallery_open:
+            return "closed"
+        if expired(cfg):
+            return "expired"
+        if cfg.gallery_pin and not has_cookie(request, GALLERY_COOKIE, "gallery", cfg.gallery_pin):
+            return "pin"
+        return "open"
+
+    def live_status(request: Request, cfg: AdminConfig) -> tuple[str, str | None]:
+        """(open | pin | closed | off, which PIN to ask for) for the live screen."""
+        if not cfg.live_enabled:
+            return "off", None
+        if cfg.live_pin:
+            return ("open", None) if has_cookie(request, LIVE_COOKIE, "live", cfg.live_pin) else ("pin", "live")
+        status = gallery_status(request, cfg)
+        if status == "pin":
+            return "pin", "gallery"
+        return ("open" if status == "open" else "closed"), None
+
+    def require_view(request: Request) -> AdminConfig:
+        """Guests may look at photos while the gallery is open to them, or through an unlocked live screen."""
+        cfg = config()
+        if admin_viewer(request):
+            return cfg
+        status = gallery_status(request, cfg)
+        if status == "open":
+            return cfg
+        if cfg.live_enabled and cfg.live_pin and has_cookie(request, LIVE_COOKIE, "live", cfg.live_pin):
+            return cfg
+        if status == "pin":
+            raise HTTPException(401, "This gallery needs its PIN")
+        if status == "expired":
+            raise HTTPException(403, "This gallery link has expired")
+        raise HTTPException(403, cfg.closed_message or "The gallery is closed")
+
+    def require_downloads(request: Request, cfg: AdminConfig) -> None:
+        if not cfg.downloads_enabled and not admin_viewer(request):
+            raise HTTPException(403, "Downloads are turned off for this gallery")
+
     def show_hidden(request: Request, asked: bool) -> bool:
         """Hidden photos are only listed for admins who ask for them."""
         if asked:
@@ -174,8 +306,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     def visible_photo(request: Request, photo_id: int):
         """The photo, or 404 when it doesn't exist or is hidden from this visitor."""
+        require_view(request)
         row = store.get_photo(photo_id)
-        if row is None or (row["hidden"] and not guard.is_admin(request)):
+        if row is None or (row["hidden"] and not admin_viewer(request)):
             raise HTTPException(404, "Photo not found")
         return row
 
@@ -201,6 +334,14 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         (store.photo_dir / filename).unlink(missing_ok=True)
         (store.thumb_dir / f"photo-{photo_id}.jpg").unlink(missing_ok=True)
 
+    def delete_photo_and_files(photo_id: int) -> bool:
+        with store.lock:
+            filename = store.delete_photo(photo_id)
+        if filename is None:
+            return False
+        remove_photo_files(photo_id, filename)
+        return True
+
     # ---- pages --------------------------------------------------------------
     @app.get("/", include_in_schema=False)
     def gallery():
@@ -213,11 +354,12 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return FileResponse(STATIC_DIR / "live.html", media_type="text/html")
 
     @app.get("/gallery-qr.svg", include_in_schema=False)
-    def gallery_qr(request: Request, dark: str = "26332E", light: str = "F8FAF9"):
-        """QR code for the gallery, at the address this request came to."""
+    def gallery_qr(request: Request, dark: str = "26332E", light: str = "F8FAF9", event: int | None = None):
+        """QR code for the gallery, at the address this request came to (one event's, with event)."""
         colour = lambda v: f"#{v}" if len(v) in (3, 6) and all(c in "0123456789abcdefABCDEF" for c in v) else None
+        url = str(request.base_url) + (f"?event={event}" if event else "")
         buf = io.BytesIO()
-        segno.make(str(request.base_url), error="m").save(
+        segno.make(url, error="m").save(
             buf, kind="svg", scale=10, border=0, dark=colour(dark) or "#26332E", light=colour(light)
         )
         return Response(buf.getvalue(), media_type="image/svg+xml")
@@ -229,15 +371,120 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     @app.get("/admin", status_code=204)
     def check_pin(request: Request):
-        """204 when the request's PIN is right (or no PIN is set), else 401."""
+        """204 when the request's PIN is right (or no PIN is set), else 401.
+
+        A browser opening /admin (asking for HTML, without the PIN header) gets the web admin page.
+        """
+        if HEADER not in request.headers and "text/html" in request.headers.get("accept", ""):
+            return FileResponse(STATIC_DIR / "admin.html", media_type="text/html")
         guard.require(request)
         return Response(status_code=204)
 
+    @app.post("/admin/session", status_code=204)
+    def admin_sign_in(request: Request, response: Response):
+        """Signs the web admin page in, so its images load without the PIN header.
+
+        Changes still need the X-Admin-Pin header, so other sites can't make them through the cookie.
+        """
+        guard.require(request)
+        response.set_cookie(
+            ADMIN_COOKIE, token("admin", settings.admin_pin), max_age=12 * 3600, httponly=True, samesite="strict"
+        )
+        response.status_code = 204
+        return response
+
+    @app.delete("/admin/session", status_code=204)
+    def admin_sign_out(response: Response):
+        response.delete_cookie(ADMIN_COOKIE)
+        response.status_code = 204
+        return response
+
+    @app.get("/admin/settings")
+    def get_admin_settings(request: Request):
+        guard.require(request)
+        return {**config().model_dump(mode="json"), "admin_pin_set": guard.required}
+
+    @app.put("/admin/settings")
+    def update_admin_settings(request: Request, body: AdminConfigUpdate):
+        guard.require(request)
+        changes = body.model_dump(exclude_unset=True, exclude={"clear_expiry"})
+        for key in ("gallery_pin", "live_pin", "closed_message", "live_title", "live_message"):
+            if isinstance(changes.get(key), str):
+                changes[key] = changes[key].strip()
+        merged = {**config().model_dump(), **{k: v for k, v in changes.items() if v is not None}}
+        if body.clear_expiry:
+            merged["gallery_expires_at"] = None
+        try:
+            cfg = AdminConfig.model_validate(merged)
+        except ValueError as err:
+            raise HTTPException(422, str(err))
+        store.set_config(cfg.model_dump(mode="json"))
+        return {**cfg.model_dump(mode="json"), "admin_pin_set": guard.required}
+
+    @app.get("/admin/stats")
+    def admin_stats(request: Request):
+        guard.require(request)
+        return {**store.stats(), "pin_required": guard.required, "active_event": store.active_event_id()}
+
+    # ---- guest access --------------------------------------------------------
+    @app.get("/access")
+    def access(request: Request):
+        """What the gallery and live pages may show this visitor."""
+        cfg = config()
+        status = "open" if admin_viewer(request) else gallery_status(request, cfg)
+        live, scope = live_status(request, cfg)
+        if admin_viewer(request) and live != "off":
+            live, scope = "open", None
+        message = {
+            "closed": cfg.closed_message,
+            "expired": "This gallery link has expired. Thanks for coming!",
+        }.get(status, "")
+        return {
+            "gallery": status,
+            "message": message,
+            "downloads": cfg.downloads_enabled or admin_viewer(request),
+            "live": live,
+            "live_pin_scope": scope,
+        }
+
+    @app.post("/access", status_code=204)
+    def unlock(request: Request, response: Response, body: UnlockIn):
+        """Type the gallery or live screen PIN once; the browser keeps a cookie for 30 days."""
+        cfg = config()
+        pin = cfg.gallery_pin if body.scope == "gallery" else cfg.live_pin
+        checker = gallery_guard if body.scope == "gallery" else live_guard
+        checker.pin = pin
+        if not pin:
+            raise HTTPException(400, "There is no PIN to enter")
+        if not checker.check(request, body.pin.strip()):
+            raise HTTPException(401, "That PIN isn't right")
+        name = GALLERY_COOKIE if body.scope == "gallery" else LIVE_COOKIE
+        response.set_cookie(name, token(body.scope, pin), max_age=30 * 24 * 3600, httponly=True, samesite="lax")
+        response.status_code = 204
+        return response
+
+    @app.get("/live/config")
+    def live_config(request: Request):
+        cfg = config()
+        status, scope = live_status(request, cfg)
+        if admin_viewer(request) and status != "off":
+            status, scope = "open", None
+        return {
+            "status": status,
+            "pin_scope": scope,
+            "interval": cfg.live_interval,
+            "starred_only": cfg.live_starred_only,
+            "theme": cfg.live_theme,
+            "title": cfg.live_title,
+            "message": cfg.live_message,
+        }
+
     # ---- events ---------------------------------------------------------------
     @app.get("/event")
-    def active_event():
-        """The current event's name, for the gallery's title."""
-        row = store.get_event(store.active_event_id())
+    def active_event(request: Request, id: int | None = None):
+        """The current event's name (or event id's), for the gallery's title."""
+        require_view(request)
+        row = store.get_event(event_or_active(id))
         return {"id": row["id"], "name": row["name"]}
 
     @app.get("/events", response_model=list[EventOut])
@@ -290,12 +537,13 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         event_id = event_or_active(event)
         img = read_image(file)
         detected = detect(img)
+        pending = config().approval_required
 
         filename = f"{uuid.uuid4().hex}.jpg"
         img.save(store.photo_dir / filename, "JPEG", quality=90)
         with store.lock:
             try:
-                photo_id = store.add_photo(filename, file.filename, img.width, img.height, event_id)
+                photo_id = store.add_photo(filename, file.filename, img.width, img.height, event_id, pending)
                 person_ids, centroids = store.centroids(event_id)
                 matches = match_faces(
                     [d.embedding for d in detected], person_ids, centroids, settings.match_threshold
@@ -322,21 +570,46 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         person: list[int] = Query(default=[], description="Only photos with all of these people"),
         event: int | None = Query(None, description="Defaults to the current event"),
         include_hidden: bool = Query(False, description="Also hidden photos (needs the admin PIN)"),
+        status: Literal["starred", "pending", "hidden"] | None = Query(
+            None, description="Only starred photos; pending and hidden need the admin PIN"
+        ),
     ):
-        hidden = show_hidden(request, include_hidden)
+        require_view(request)
+        hidden = show_hidden(request, include_hidden or status in ("pending", "hidden"))
         event_id = event_or_active(event)
-        response.headers["X-Total-Count"] = str(store.count_photos(person, event_id, hidden))
-        return [photo_out(r) for r in store.list_photos(limit, offset, person, event_id, hidden)]
+        response.headers["X-Total-Count"] = str(store.count_photos(person, event_id, hidden, status))
+        return [photo_out(r) for r in store.list_photos(limit, offset, person, event_id, hidden, status)]
+
+    @app.post("/photos/bulk", status_code=204)
+    def bulk_photos(request: Request, body: BulkIn):
+        """Hide, show, approve, star, unstar or delete many photos at once."""
+        guard.require(request)
+        for photo_id in body.ids:
+            if store.get_photo(photo_id) is None:
+                continue
+            if body.action == "delete":
+                delete_photo_and_files(photo_id)
+            elif body.action in ("hide", "show", "approve"):
+                store.set_hidden(photo_id, body.action == "hide")
+            else:
+                store.set_starred(photo_id, body.action == "star")
+        return Response(status_code=204)
 
     @app.get("/photos.zip")
     def download_photos(
         request: Request,
         person: list[int] = Query(default=[], description="Only photos with all of these people"),
         event: int | None = None,
+        include_hidden: bool = Query(False, description="Admins only: hidden and pending photos too"),
+        status: Literal["starred"] | None = None,
     ):
         """All matching photos in one zip file, newest first."""
+        cfg = require_view(request)
+        require_downloads(request, cfg)
+        if include_hidden and not admin_viewer(request):
+            raise HTTPException(401, "This needs the admin PIN")
         event_id = event_or_active(event)
-        rows = store.list_photos(ZIP_LIMIT, 0, person, event_id, include_hidden=False)
+        rows = store.list_photos(ZIP_LIMIT, 0, person, event_id, include_hidden, status)
         if not rows:
             raise HTTPException(404, "No photos to download")
         tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
@@ -360,16 +633,21 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     @app.patch("/photos/{photo_id}", response_model=PhotoOut)
     def update_photo(request: Request, photo_id: int, body: PhotoUpdate):
-        """Hide a photo from the gallery, or show it again."""
+        """Hide a photo from the gallery, show (approve) it, or star it."""
         guard.require(request)
         if store.get_photo(photo_id) is None:
             raise HTTPException(404, "Photo not found")
-        store.set_hidden(photo_id, body.hidden)
+        if body.hidden is not None:
+            store.set_hidden(photo_id, body.hidden)
+        if body.starred is not None:
+            store.set_starred(photo_id, body.starred)
         return photo_out(store.get_photo(photo_id))
 
     @app.get("/photos/{photo_id}/image")
     def photo_image(request: Request, photo_id: int, download: bool = False):
         row = visible_photo(request, photo_id)
+        if download:
+            require_downloads(request, config())
         return FileResponse(
             store.photo_dir / row["filename"],
             media_type="image/jpeg",
@@ -382,11 +660,8 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     @app.delete("/photos/{photo_id}", status_code=204)
     def delete_photo(request: Request, photo_id: int):
         guard.require(request)
-        with store.lock:
-            filename = store.delete_photo(photo_id)
-        if filename is None:
+        if not delete_photo_and_files(photo_id):
             raise HTTPException(404, "Photo not found")
-        remove_photo_files(photo_id, filename)
         return Response(status_code=204)
 
     @app.get("/photos/{photo_id}/preview")
@@ -407,8 +682,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     # ---- faces ---------------------------------------------------------------
     @app.get("/faces/{face_id}/thumb")
     def face_thumb(request: Request, face_id: int):
+        require_view(request)
         face = store.get_face(face_id)
-        if face is None or (face["hidden"] and not guard.is_admin(request)):
+        if face is None or (face["hidden"] and not admin_viewer(request)):
             raise HTTPException(404, "Face not found")
         path = store.thumb_dir / f"{face_id}.jpg"
         if not path.exists():
@@ -442,8 +718,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return photo_out(store.get_photo(face["photo_id"]))
 
     @app.post("/search", response_model=SearchOut)
-    def search(file: UploadFile = File(...), event: int | None = None):
+    def search(request: Request, file: UploadFile = File(...), event: int | None = None):
         """Who is in this selfie? The selfie is only compared, never stored."""
+        require_view(request)
         event_id = event_or_active(event)
         img = read_image(file)
         faces = detect(img)
@@ -464,6 +741,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     # ---- people ----------------------------------------------------------------
     @app.get("/persons", response_model=list[PersonOut])
     def list_persons(request: Request, event: int | None = None, include_hidden: bool = False):
+        require_view(request)
         hidden = show_hidden(request, include_hidden)
         return [person_out(r) for r in store.list_persons(event_or_active(event), hidden)]
 
@@ -475,6 +753,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         offset: int = Query(0, ge=0),
         include_hidden: bool = False,
     ):
+        require_view(request)
         hidden = show_hidden(request, include_hidden)
         row = store.get_person(person_id, include_hidden=hidden)
         if row is None:
