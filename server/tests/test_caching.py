@@ -66,3 +66,41 @@ def test_static_without_the_current_tag_is_checked(client):
     assert client.get("/static/gallery.js").headers["cache-control"] == "no-cache"
     assert client.get("/static/gallery.js?v=old").headers["cache-control"] == "no-cache"
     assert client.get("/static/fonts/Figtree.woff2").headers["cache-control"] == "public, max-age=2592000"
+
+
+def test_browsers_get_webp_and_others_jpeg(client, engine):
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED).json()
+    for url in (photo["preview_url"], photo["view_url"]):
+        webp = client.get(url, headers={"accept": "image/avif,image/webp,*/*"})
+        assert webp.headers["content-type"] == "image/webp"
+        assert webp.content[8:12] == b"WEBP"
+        assert "Accept" in webp.headers["vary"]
+        jpeg = client.get(url)  # the phone app and chat-app previews
+        assert jpeg.headers["content-type"] == "image/jpeg"
+        assert jpeg.content[:2] == b"\xff\xd8"
+
+
+def test_view_copy_is_smaller_than_the_photo(client, engine):
+    from io import BytesIO
+
+    from PIL import Image
+
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED).json()
+    with Image.open(BytesIO(client.get(photo["view_url"]).content)) as view:
+        assert max(view.size) <= 1280
+    assert "size=view" in photo["view_url"] and "&v=" in photo["view_url"]
+
+
+def test_copies_are_made_at_upload_and_removed_with_the_photo(client, engine, tmp_path):
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED).json()
+    thumbs = tmp_path / "thumbs"
+    made = {p.name for p in thumbs.iterdir()}
+    pid = photo["id"]
+    assert {f"photo-{pid}.webp", f"view-{pid}.webp", f"screen-{pid}.webp"} <= made
+    assert any(n.startswith(f"face-{photo['faces'][0]['id']}-") for n in made)
+    client.get(photo["preview_url"])  # a JPEG copy too
+    assert client.delete(f"/photos/{pid}").status_code == 204
+    assert not [p for p in thumbs.iterdir() if p.suffix in (".jpg", ".webp")]

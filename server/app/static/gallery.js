@@ -733,7 +733,7 @@ async function openLinkedPhoto(id) {
 function showViewing() {
   const photo = currentPhoto();
   if (!photo) return;
-  els.viewerImg.src = photo.url;
+  els.viewerImg.src = photo.view_url || photo.url; // the full photo is only for Save
   els.viewerImg.alt = describe(photo);
   els.viewerSave.href = `${photo.url}${photo.url.includes("?") ? "&" : "?"}download=true`;
   els.viewerSave.hidden = !state.downloads;
@@ -766,7 +766,7 @@ function showViewing() {
 
   // Warm up the neighbours, and fetch the next page before we run out.
   for (const i of [state.viewing - 1, state.viewing + 1]) {
-    if (state.photos[i]) new Image().src = state.photos[i].url;
+    if (state.photos[i]) new Image().src = state.photos[i].view_url || state.photos[i].url;
   }
   if (state.viewing >= state.photos.length - 3) loadMore();
   if (state.playing) {
