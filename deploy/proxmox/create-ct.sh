@@ -23,6 +23,7 @@ CT_BRIDGE=${CT_BRIDGE:-vmbr0}
 CT_IP=${CT_IP:-dhcp}                 # or a fixed address like 192.168.1.50/24 (then set CT_GW)
 CT_GW=${CT_GW:-}
 CT_VLAN=${CT_VLAN:-}
+CT_DNS=${CT_DNS:-}                   # DNS servers, space-separated; default: same as the Proxmox host
 CT_PASSWORD=${CT_PASSWORD:-}         # root password for the CT console; default: random, printed at the end
 FG_BRANCH=${FG_BRANCH:-main}
 FG_PORT=${FG_PORT:-8000}
@@ -129,6 +130,7 @@ pct create "$CTID" "$TEMPLATE_STORAGE:vztmpl/$TEMPLATE" \
   --unprivileged 1 \
   --features nesting=1 \
   --onboot 1 \
+  ${CT_DNS:+--nameserver "$CT_DNS"} \
   --description "Facegallery photo server (port $FG_PORT). Update: pct exec $CTID -- bash /opt/facegallery/deploy/proxmox/install.sh" \
   --password "$CT_PASSWORD" >/dev/null
 
