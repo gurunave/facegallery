@@ -12,7 +12,9 @@ import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from html import escape
 from typing import Literal
+from urllib.parse import urlencode
 
 import numpy as np
 import segno
@@ -132,6 +134,9 @@ class AdminConfig(BaseModel):
     gallery_layout: Literal["grid", "masonry", "feed"] = "grid"
     guest_naming: bool = True
     favourites_enabled: bool = True
+    # The gallery's address from outside the party Wi-Fi (a tunnel such as Cloudflare's),
+    # used in shared links and QR codes. Empty: links use the address the guest opened.
+    public_url: str = Field("", max_length=200, pattern=r"^(https?://[^\s/?#]+[^\s?#]*)?$")
 
 
 class AdminConfigUpdate(BaseModel):
@@ -158,6 +163,7 @@ class AdminConfigUpdate(BaseModel):
     gallery_layout: str | None = None
     guest_naming: bool | None = None
     favourites_enabled: bool | None = None
+    public_url: str | None = None
 
 
 class NameIn(BaseModel):
@@ -381,9 +387,26 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     # ---- pages --------------------------------------------------------------
     @app.get("/", include_in_schema=False)
-    def gallery():
+    def gallery(request: Request, photo: int | None = None):
         # The guest gallery: faces as filters, new photos appear on their own.
-        return FileResponse(STATIC_DIR / "gallery.html", media_type="text/html")
+        page = STATIC_DIR / "gallery.html"
+        if photo is None:
+            return FileResponse(page, media_type="text/html")
+        # A shared photo link: give chat apps a preview, but only of an open gallery's visible photo.
+        html = page.read_text(encoding="utf-8")
+        row = store.get_photo(photo)
+        cfg = config()
+        if row is not None and not row["hidden"] and not row["pending"] and gallery_status(request, cfg) == "open":
+            base = (cfg.public_url or str(request.base_url)).rstrip("/")
+            event = store.get_event(row["event_id"])
+            title = escape(event["name"] if event and event["name"] != "My event" else "Face Gallery")
+            meta = (
+                f'<meta property="og:title" content="A photo from {title}">\n'
+                f'  <meta property="og:image" content="{escape(base)}/photos/{row["id"]}/preview">\n'
+                f'  <meta property="og:type" content="website">\n'
+            )
+            html = html.replace("<title>", meta + "  <title>", 1)
+        return Response(html, media_type="text/html")
 
     @app.get("/live", include_in_schema=False)
     def live():
@@ -391,10 +414,20 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return FileResponse(STATIC_DIR / "live.html", media_type="text/html")
 
     @app.get("/gallery-qr.svg", include_in_schema=False)
-    def gallery_qr(request: Request, dark: str = "26332E", light: str = "F8FAF9", event: int | None = None):
-        """QR code for the gallery, at the address this request came to (one event's, with event)."""
+    def gallery_qr(
+        request: Request,
+        dark: str = "26332E",
+        light: str = "F8FAF9",
+        event: int | None = None,
+        person: list[int] = Query(default=[], max_length=20),
+    ):
+        """QR code for the gallery (one event's, with event; some people's photos, with person),
+        at the public address when one is set, else the address this request came to."""
         colour = lambda v: f"#{v}" if len(v) in (3, 6) and all(c in "0123456789abcdefABCDEF" for c in v) else None
-        url = str(request.base_url) + (f"?event={event}" if event else "")
+        public = config().public_url
+        params = [("event", event)] if event else []
+        params += [("person", p) for p in person]
+        url = (f"{public}/" if public else str(request.base_url)) + (f"?{urlencode(params)}" if params else "")
         buf = io.BytesIO()
         segno.make(url, error="m").save(
             buf, kind="svg", scale=10, border=0, dark=colour(dark) or "#26332E", light=colour(light)
@@ -445,9 +478,11 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def update_admin_settings(request: Request, body: AdminConfigUpdate):
         guard.require(request)
         changes = body.model_dump(exclude_unset=True, exclude={"clear_expiry"})
-        for key in ("gallery_pin", "live_pin", "closed_message", "live_title", "live_message"):
+        for key in ("gallery_pin", "live_pin", "closed_message", "live_title", "live_message", "public_url"):
             if isinstance(changes.get(key), str):
                 changes[key] = changes[key].strip()
+        if isinstance(changes.get("public_url"), str):
+            changes["public_url"] = changes["public_url"].rstrip("/")
         merged = {**config().model_dump(), **{k: v for k, v in changes.items() if v is not None}}
         if body.clear_expiry:
             merged["gallery_expires_at"] = None
@@ -486,6 +521,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             "layout": cfg.gallery_layout,
             "guest_naming": cfg.guest_naming,
             "favourites": cfg.favourites_enabled,
+            "public_url": cfg.public_url,
         }
 
     @app.post("/access", status_code=204)

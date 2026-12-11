@@ -603,6 +603,7 @@ async function fillAccess() {
   f.gallery_layout.value = c.gallery_layout;
   f.guest_naming.checked = c.guest_naming;
   f.favourites_enabled.checked = c.favourites_enabled;
+  f.public_url.value = c.public_url || "";
   renderExpiryNote();
 }
 
@@ -632,6 +633,7 @@ $("access-form").addEventListener("submit", async (e) => {
     gallery_layout: f.gallery_layout.value,
     guest_naming: f.guest_naming.checked,
     favourites_enabled: f.favourites_enabled.checked,
+    public_url: f.public_url.value,
   };
   if (expiry) changes.gallery_expires_at = new Date(expiry).toISOString();
   else changes.clear_expiry = true;

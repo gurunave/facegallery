@@ -217,6 +217,35 @@ pytest                                         # fast, uses a fake face engine
 RUN_MODEL_TESTS=1 pytest tests/test_model.py   # real InsightFace model
 ```
 
+## Sharing outside the party Wi-Fi
+
+Guests share photos with the WhatsApp button, a copied link, or a QR code. Those links use the
+address the guest opened, so by default they only work on the party Wi-Fi. If the gallery can be
+reached from the internet (for example through a tunnel), paste its https address into
+**Admin → Gallery access → Public gallery address**. Shared links and QR codes then use that
+address, and a shared photo link shows a preview in WhatsApp. An open gallery is needed for the
+preview: a gallery PIN keeps photos private, so the preview is left out.
+
+### Putting the gallery online with your Cloudflare domain
+
+A Cloudflare Tunnel connects the server PC to your domain without opening ports on the office
+router, and Cloudflare provides the https certificate.
+
+1. Start the server on the office PC with an admin PIN. Once the gallery is public, anyone
+   could reach it, so the PIN matters: `ADMIN_PIN=choose-something uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000`
+2. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels → Create a tunnel**
+   (type *Cloudflared*), name it, and run the install command it shows on the server PC. That
+   installs `cloudflared` as a service, so it starts again after a reboot.
+3. Add a **Public hostname**, for example `photos.yourdomain.com`, with service `HTTP` and URL
+   `localhost:8000`.
+4. Open `https://photos.yourdomain.com/admin`, sign in, and put `https://photos.yourdomain.com`
+   in **Gallery access → Public gallery address**.
+5. In the phone app, set the server address to `https://photos.yourdomain.com` so the booth
+   uploads from anywhere. Phones on the office Wi-Fi can keep using the LAN address.
+
+Don't put Cloudflare Access (login) in front of the gallery, or guests will hit a sign-in page.
+Use the gallery PIN or link expiry on the admin page to control who sees the photos instead.
+
 ## Run the app
 
 ```bash
