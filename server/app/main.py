@@ -170,6 +170,7 @@ class PersonOut(BaseModel):
     name: str | None
     face_count: int
     photo_count: int
+    latest_photo_id: int  # photo ids grow with each upload, so this sorts people by when they were last seen
     cover_url: str
 
 
@@ -395,6 +396,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             name=row["name"],
             face_count=row["face_count"],
             photo_count=row["photo_count"],
+            latest_photo_id=row["latest_photo_id"],
             cover_url=cover_url(row),
         )
 
