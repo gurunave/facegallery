@@ -98,31 +98,42 @@ class PersonDetail {
   );
 }
 
-/// A party, wedding or day of shooting. Each keeps its own photos and people;
-/// new photos go to the active one.
-class Event {
-  const Event({
+/// This phone's place on the team: asked for access, or approved by the host.
+class TeamAccess {
+  const TeamAccess({
     required this.id,
     required this.name,
-    required this.active,
-    required this.photoCount,
-    required this.personCount,
-    required this.createdAt,
+    required this.approved,
+    required this.code,
+    this.whatsappUrl,
+    this.token,
+    this.galleryUrl,
   });
 
   final int id;
   final String name;
-  final bool active;
-  final int photoCount;
-  final int personCount;
-  final DateTime createdAt;
+  final bool approved;
 
-  factory Event.fromJson(Map<String, dynamic> j) => Event(
+  /// Short code the team member sends the host, so the host can match the request.
+  final String code;
+
+  /// Opens WhatsApp with the request written out to the host; null until the
+  /// host has set their number.
+  final String? whatsappUrl;
+
+  /// The phone's secret key. Only in the answer to the request.
+  final String? token;
+
+  /// The gallery's address for guests, for the booth's QR code.
+  final String? galleryUrl;
+
+  factory TeamAccess.fromJson(Map<String, dynamic> j) => TeamAccess(
     id: j['id'] as int,
     name: j['name'] as String,
-    active: j['active'] as bool,
-    photoCount: j['photo_count'] as int,
-    personCount: j['person_count'] as int,
-    createdAt: DateTime.parse(j['created_at'] as String),
+    approved: j['status'] == 'approved',
+    code: j['code'] as String,
+    whatsappUrl: j['whatsapp_url'] as String?,
+    token: j['token'] as String?,
+    galleryUrl: j['gallery_url'] as String?,
   );
 }

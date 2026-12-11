@@ -6,20 +6,20 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../booth/booth_page.dart';
 import '../models.dart';
+import '../team_session.dart';
 import '../theme.dart';
 import '../widgets/face_photo.dart';
 import '../widgets/net_image.dart';
 import '../widgets/page_header.dart';
 import '../widgets/pebble.dart';
 import 'person_page.dart';
-import 'server_sheet.dart';
 import 'settings_page.dart';
 
 /// Take or choose a photo and upload it; shows who was found in it.
 class CapturePage extends StatefulWidget {
-  const CapturePage({super.key, required this.api, this.picker});
+  const CapturePage({super.key, required this.session, this.picker});
 
-  final GalleryApi api;
+  final TeamSession session;
   final ImagePicker? picker;
 
   @override
@@ -28,12 +28,12 @@ class CapturePage extends StatefulWidget {
 
 class _CapturePageState extends State<CapturePage> {
   late final ImagePicker _picker = widget.picker ?? ImagePicker();
+  GalleryApi get _api => widget.session.api;
   Uint8List? _bytes; // the picked photo, shown straight away
   bool _uploading = false;
   Photo? _result;
   Map<int, Person> _people = const {};
   String? _error;
-  bool _serverProblem = false;
 
   Future<void> _pick(ImageSource source) async {
     final XFile? file;
@@ -47,7 +47,6 @@ class _CapturePageState extends State<CapturePage> {
       );
     } catch (e) {
       setState(() {
-        _serverProblem = false;
         _error = source == ImageSource.camera
             ? "The camera didn't open. Check that the app is allowed to use it."
             : "Your photos didn't open. Check that the app is allowed to see them.";
@@ -67,23 +66,27 @@ class _CapturePageState extends State<CapturePage> {
       _result = null;
     });
     try {
-      final photo = await widget.api.uploadPhoto(bytes, name);
+      final photo = await _api.uploadPhoto(bytes, name);
       final people = photo.faces.isEmpty
           ? <Person>[]
-          : await widget.api.persons();
+          : await _api.persons();
       if (!mounted) return;
       setState(() {
         _result = photo;
         _people = {for (final p in people) p.id: p};
       });
-    } catch (e) {
+    } on ApiException catch (e) {
+      if (e.notOnTeam || e.waitingForApproval) {
+        // The host removed this phone: the app goes back to asking for access.
+        await widget.session.refresh();
+      }
+      if (mounted) setState(() => _error = "The photo wasn't uploaded. $e");
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _serverProblem = e is! ApiException; // no answer, rather than an error from the server
-          _error = _serverProblem
-              ? "The photo wasn't uploaded: the server at ${widget.api.baseUrl} didn't answer."
-              : "The photo wasn't uploaded. $e";
-        });
+        setState(
+          () => _error =
+              "The photo wasn't uploaded: the server didn't answer. Check the phone's internet connection, then try again.",
+        );
       }
     } finally {
       if (mounted) setState(() => _uploading = false);
@@ -112,7 +115,7 @@ class _CapturePageState extends State<CapturePage> {
                     color: p.lichen,
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => SettingsPage(api: widget.api),
+                        builder: (_) => SettingsPage(session: widget.session),
                       ),
                     ),
                   ),
@@ -120,7 +123,7 @@ class _CapturePageState extends State<CapturePage> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: _Viewfinder(
-                    api: widget.api,
+                    api: _api,
                     bytes: _bytes,
                     uploading: busy,
                     result: _result,
@@ -166,7 +169,7 @@ class _CapturePageState extends State<CapturePage> {
                         ? null
                         : () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => BoothPage(api: widget.api),
+                              builder: (_) => BoothPage(session: widget.session),
                             ),
                           ),
                   ),
@@ -198,18 +201,6 @@ class _CapturePageState extends State<CapturePage> {
                                       color: p.alert,
                                     ),
                                   ),
-                                  if (_serverProblem)
-                                    TextButton(
-                                      style: TextButton.styleFrom(
-                                        padding: EdgeInsets.zero,
-                                        foregroundColor: p.alert,
-                                      ),
-                                      onPressed: () =>
-                                          showServerSheet(context, widget.api),
-                                      child: const Text(
-                                        'Change server address',
-                                      ),
-                                    ),
                                 ],
                               ),
                             ),
@@ -219,7 +210,7 @@ class _CapturePageState extends State<CapturePage> {
                     ),
                   ),
                 if (_result != null)
-                  _Found(api: widget.api, photo: _result!, people: _people),
+                  _Found(api: _api, photo: _result!, people: _people),
               ],
             ),
           ),

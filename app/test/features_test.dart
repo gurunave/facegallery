@@ -3,10 +3,8 @@ import 'dart:convert';
 import 'package:facegallery/api.dart';
 import 'package:facegallery/booth/booth_page.dart';
 import 'package:facegallery/main.dart';
-import 'package:facegallery/screens/person_page.dart';
-import 'package:facegallery/screens/photo_view_page.dart';
 import 'package:facegallery/screens/settings_page.dart';
-import 'package:facegallery/models.dart';
+import 'package:facegallery/team_session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -17,282 +15,193 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'booth_test.dart' show FakeCamera;
 import 'fake_server.dart';
 
-/// Records requests; [routes] answers by "METHOD /path".
-GalleryApi api(
-  Map<String, Object? Function(http.Request r)> routes,
-  List<http.Request> log, {
-  String? pin,
-}) {
-  final client = MockClient((r) async {
-    log.add(r);
-    final key = '${r.method} ${r.url.path}';
-    final route = routes[key];
-    if (route == null) {
-      return http.Response(jsonEncode({'detail': 'Not found'}), 404);
-    }
-    final body = route(r);
-    if (body is http.Response) return body;
-    return http.Response(
-      body == null ? '' : jsonEncode(body),
-      body == null ? 204 : 200,
-      headers: {'content-type': 'application/json'},
-    );
-  });
-  return GalleryApi(baseUrl: 'http://server.test', pin: pin, client: client);
+/// A fake server for team access. [status] is what /team/me answers:
+/// 'waiting', 'approved' or 'removed'.
+class TeamServer {
+  String status = 'waiting';
+  String? whatsapp;
+  final log = <http.Request>[];
+
+  Map<String, Object?> access({String? token}) => {
+    'id': 3,
+    'name': 'Priya',
+    'status': status,
+    'code': '4821',
+    'whatsapp_url': whatsapp,
+    'token': token,
+    'gallery_url': 'https://photos.test/',
+  };
+
+  GalleryApi api() => GalleryApi(
+    servers: ['http://server.test'],
+    client: MockClient((r) async {
+      log.add(r);
+      http.Response json(Object? body, [int code = 200]) => http.Response(
+        jsonEncode(body),
+        code,
+        headers: {'content-type': 'application/json'},
+      );
+      switch ('${r.method} ${r.url.path}') {
+        case 'POST /team/requests':
+          return json(access(token: 'secret'), 201);
+        case 'GET /team/me':
+          if (status == 'removed') {
+            return json({'detail': "This phone isn't on the team any more."}, 401);
+          }
+          return json(access());
+        case 'GET /persons' || 'GET /photos':
+          return json([]);
+      }
+      return json({'detail': 'Not found'}, 404);
+    }),
+  );
 }
 
-Map<String, dynamic> eventJson(int id, String name, {bool active = false}) => {
-  'id': id,
-  'name': name,
-  'created_at': '2026-12-10T10:00:00+00:00',
-  'active': active,
-  'photo_count': 4,
-  'person_count': 2,
-};
-
-Future<void> open(WidgetTester tester, Widget page) async {
-  await tester.pumpWidget(MaterialApp(home: page));
+Future<TeamSession> startApp(WidgetTester tester, GalleryApi api) async {
+  final session = TeamSession(api);
+  await session.load();
+  await tester.pumpWidget(FaceGalleryApp(session: session));
   await tester.pumpAndSettle();
+  return session;
 }
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  group('admin PIN', () {
-    test('is sent with uploads and changes', () async {
-      final log = <http.Request>[];
-      final a = api({'DELETE /photos/3': (_) => null}, log, pin: ' 2468 ');
-      await a.deletePhoto(3);
-      expect(log.single.headers['X-Admin-Pin'], '2468');
-      expect(serverImageHeaders, {'X-Admin-Pin': '2468'});
-      a.pin = '';
-      expect(a.pin, isNull);
-      expect(serverImageHeaders, isEmpty);
-    });
+  group('team access', () {
+    testWidgets('a new phone asks the host, waits, then gets the camera', (
+      tester,
+    ) async {
+      final server = TeamServer();
+      final session = await startApp(tester, server.api());
+      expect(find.text('Join the photo team'), findsOneWidget);
+      expect(find.text('Take photo'), findsNothing);
 
-    test('without the right PIN, the app shows what guests see', () async {
-      final log = <http.Request>[];
-      final a = api({
-        'GET /photos': (r) => r.url.queryParameters['include_hidden'] == 'true'
-            ? http.Response('{"detail":"This needs the admin PIN"}', 401)
-            : [photoJson(5, [])],
-      }, log);
-      final photos = await a.photos();
-      expect(photos.single.id, 5);
-      expect(log.map((r) => r.url.queryParameters['include_hidden']), [
-        'true',
-        null,
-      ]);
-    });
+      // Both fields are needed.
+      await tester.tap(find.text('Ask the host'));
+      await tester.pumpAndSettle();
+      expect(find.text('Please type your name'), findsOneWidget);
 
-    test('while the server waits out wrong PINs, the app still shows what guests see', () async {
-      final a = api(
-        {
-          'GET /photos': (r) =>
-              r.url.queryParameters['include_hidden'] == 'true'
-              ? http.Response(
-                  '{"detail":"Too many wrong PINs. Try again in a few minutes."}',
-                  429,
-                )
-              : [photoJson(5, [])],
-        },
-        [],
-        pin: '0000',
+      await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Priya');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Your WhatsApp number'),
+        '+91 98450 12345',
       );
-      expect((await a.photos()).single.id, 5);
-    });
+      await tester.tap(find.text('Ask the host'));
+      await tester.pumpAndSettle();
 
-    test('a refused change says what to do', () async {
-      final a = api({
-        'DELETE /photos/3': (_) => http.Response('{"detail":"x"}', 401),
-      }, []);
+      expect(find.text('Waiting for the host'), findsOneWidget);
+      expect(find.text('4821'), findsOneWidget);
+      expect(find.text('Send on WhatsApp'), findsNothing); // host has no number set
+      expect(session.api.deviceToken, 'secret');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('team_token'), 'secret');
+
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      expect(find.text("Not yet. The host hasn't said yes."), findsOneWidget);
+
+      server.status = 'approved';
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Take photo'), findsOneWidget);
+      expect(prefs.getBool('team_approved'), isTrue);
       expect(
-        () => a.deletePhoto(3),
-        throwsA(
-          isA<ApiException>()
-              .having((e) => e.needsPin, 'needsPin', isTrue)
-              .having((e) => e.message, 'message', contains('Settings')),
-        ),
+        server.log.where((r) => r.url.path == '/team/me').last.headers['X-Device-Token'],
+        'secret',
       );
+    });
+
+    testWidgets('offers WhatsApp once the host has set a number', (tester) async {
+      final server = TeamServer()..whatsapp = 'https://wa.me/91?text=hi';
+      SharedPreferences.setMockInitialValues({
+        'team_token': 'secret',
+        'team_name': 'Priya',
+        'team_code': '4821',
+        'team_whatsapp': 'https://wa.me/91?text=hi',
+      });
+      await startApp(tester, server.api());
+      expect(find.text('Waiting for the host'), findsOneWidget);
+      expect(find.text('Send on WhatsApp'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox()); // stop the waiting page's timer
+    });
+
+    testWidgets('an approved phone opens straight into the camera, even offline', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'team_token': 'secret',
+        'team_name': 'Priya',
+        'team_approved': true,
+        'admin_pin': '2468', // from an older version: forgotten
+      });
+      final api = GalleryApi(
+        servers: ['http://server.test'],
+        client: MockClient((_) async => throw http.ClientException('offline')),
+      );
+      final session = await startApp(tester, api);
+      expect(find.text('Take photo'), findsOneWidget);
+      await session.refresh(); // no network: stays approved
+      await tester.pumpAndSettle();
+      expect(find.text('Take photo'), findsOneWidget);
+      expect((await SharedPreferences.getInstance()).getString('admin_pin'), isNull);
+    });
+
+    testWidgets('a removed phone goes back to asking, even from the booth', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'team_token': 'secret',
+        'team_name': 'Priya',
+        'team_approved': true,
+      });
+      final server = TeamServer()..status = 'removed';
+      final session = await startApp(tester, server.api());
+      Navigator.of(tester.element(find.text('Take photo'))).push(
+        MaterialPageRoute<void>(builder: (_) => const Text('Some page')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Some page'), findsOneWidget);
+
+      await session.refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('Some page'), findsNothing);
+      expect(find.text('Join the photo team'), findsOneWidget);
+      expect((await SharedPreferences.getInstance()).getString('team_token'), isNull);
     });
   });
 
   group('settings', () {
-    testWidgets('lists events and starts a new one', (tester) async {
-      final log = <http.Request>[];
-      var events = [
-        eventJson(2, 'Wedding', active: true),
-        eventJson(1, 'Party'),
-      ];
-      final a = api({
-        'GET /events': (_) => events,
-        'POST /events': (r) {
-          final name = (jsonDecode(r.body) as Map)['name'] as String;
-          events = [eventJson(3, name, active: true), ...events];
-          return events.first;
-        },
-      }, log);
-      await open(tester, SettingsPage(api: a));
-      expect(find.text('Wedding'), findsOneWidget);
-      expect(
-        find.textContaining('Current · 4 photos · 2 people'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('http://server.test/live', findRichText: true),
-        findsNothing,
-      );
-      expect(find.textContaining('http://server.test/live'), findsOneWidget);
+    testWidgets('shows this phone and the guest screens, and can leave', (
+      tester,
+    ) async {
+      final session = approvedSession(TeamServer().api())
+        ..galleryUrl = 'https://photos.test/';
+      await tester.pumpWidget(MaterialApp(home: SettingsPage(session: session)));
+      await tester.pumpAndSettle();
+      expect(find.text('Priya'), findsOneWidget);
+      expect(find.textContaining('https://photos.test/live'), findsOneWidget);
+      // Nothing for the host: no events, PIN or deleting.
+      for (final text in ['Events', 'Server address and PIN', 'Delete everything']) {
+        expect(find.text(text), findsNothing);
+      }
 
-      await tester.ensureVisible(find.text('Start a new event'));
+      await tester.tap(find.text('Take this phone off the team'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Start a new event'));
+      await tester.tap(find.text('Take it off'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Birthday');
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(
-        log.where((r) => r.method == 'POST').single.body,
-        '{"name":"Birthday"}',
-      );
-      expect(find.text('Birthday'), findsOneWidget);
-    });
-
-    testWidgets('deleting everything needs DELETE typed', (tester) async {
-      final log = <http.Request>[];
-      final a = api({
-        'GET /events': (_) => [eventJson(1, 'Party', active: true)],
-        'DELETE /data': (_) => null,
-      }, log);
-      await open(tester, SettingsPage(api: a));
-      await tester.ensureVisible(
-        find.text('Delete all events, photos and people'),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete all events, photos and people'));
-      await tester.pumpAndSettle();
-
-      final button = find.widgetWithText(FilledButton, 'Delete everything');
-      expect(tester.widget<FilledButton>(button).onPressed, isNull);
-      await tester.enterText(find.byType(TextField), 'delete');
-      await tester.pump();
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      expect(
-        log.where((r) => r.method == 'DELETE').single.url.toString(),
-        'http://server.test/data?confirm=everything',
-      );
-    });
-
-    testWidgets('without the PIN, events ask for it', (tester) async {
-      final a = api({
-        'GET /events': (_) => http.Response('{"detail":"x"}', 401),
-      }, []);
-      await open(tester, SettingsPage(api: a));
-      expect(find.text('Add the admin PIN to manage events'), findsOneWidget);
+      expect(session.state, AccessState.none);
     });
   });
 
-  group('photos and people', () {
-    testWidgets('hide a photo from guests and show it again', (tester) async {
-      final log = <http.Request>[];
-      final a = api({
-        'GET /persons': (_) => [personJson(1)],
-        'PATCH /photos/5': (r) => {
-          ...photoJson(5, [1]),
-          'hidden': (jsonDecode(r.body) as Map)['hidden'],
-        },
-      }, log);
-      final photo = Photo.fromJson(photoJson(5, [1]));
-      await open(tester, PhotoViewPage(api: a, photo: photo));
-
-      await tester.tap(find.byTooltip('Hide from guests'));
-      await tester.pumpAndSettle();
-      expect(find.text('Hidden from guests'), findsOneWidget);
-      await tester.tap(find.byTooltip('Show to guests'));
-      await tester.pumpAndSettle();
-      expect(find.text('Hidden from guests'), findsNothing);
-      expect(log.where((r) => r.method == 'PATCH').map((r) => r.body), [
-        '{"hidden":true}',
-        '{"hidden":false}',
-      ]);
-    });
-
-    testWidgets('hold a face to file it under someone new', (tester) async {
-      final log = <http.Request>[];
-      final a = api({
-        'GET /persons': (_) => [personJson(1, name: 'Asha'), personJson(2)],
-        'PATCH /faces/50': (_) => photoJson(5, [3]),
-      }, log);
-      await open(
-        tester,
-        PhotoViewPage(api: a, photo: Photo.fromJson(photoJson(5, [1]))),
-      );
-      await tester.longPress(find.text('Asha'));
-      await tester.pumpAndSettle();
-      expect(find.text('Who is this?'), findsOneWidget);
-      await tester.tap(find.text('Someone new'));
-      await tester.pumpAndSettle();
-      expect(
-        log.where((r) => r.method == 'PATCH').single.body,
-        '{"person_id":null}',
-      );
-    });
-
-    testWidgets('merge a person split in two', (tester) async {
-      final log = <http.Request>[];
-      final a = api({
-        'GET /persons/2': (_) => {
-          ...personJson(2),
-          'photos': [
-            photoJson(6, [2]),
-          ],
-        },
-        'GET /persons/1': (_) => {
-          ...personJson(1, name: 'Asha', photos: 2),
-          'photos': [
-            photoJson(5, [1]),
-            photoJson(6, [1]),
-          ],
-        },
-        'GET /persons': (_) => [personJson(1, name: 'Asha'), personJson(2)],
-        'POST /persons/2/merge': (_) => personJson(1, name: 'Asha', photos: 2),
-      }, log);
-      await open(tester, PersonPage(api: a, personId: 2));
-      await tester.tap(find.text('Same person as…'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Asha'));
-      await tester.pumpAndSettle();
-      expect(find.text('Put Person 2 together with Asha?'), findsOneWidget);
-      await tester.tap(find.text('Merge'));
-      await tester.pumpAndSettle();
-      expect(log.where((r) => r.method == 'POST').single.body, '{"into":1}');
-      expect(find.text('Asha'), findsOneWidget); // now on Asha's page
-      expect(find.text('2 photos'), findsOneWidget);
-    });
-
-    testWidgets('hidden photos are marked in grids', (tester) async {
-      final a = api({
-        'GET /photos': (_) => [
-          {...photoJson(5, []), 'hidden': true},
-          photoJson(4, []),
-        ],
-      }, []);
-      await tester.pumpWidget(FaceGalleryApp(api: a));
-      await tester.tap(find.text('Photos'));
-      await tester.pumpAndSettle();
-      expect(find.text('Hidden'), findsOneWidget);
-    });
-  });
-
-  group('booth countdown', () {
+  group('booth', () {
     testWidgets('counts down before taking the photo', (tester) async {
       SharedPreferences.setMockInitialValues({BoothPage.countdownKey: 3});
       final camera = FakeCamera();
       await tester.pumpWidget(
         MaterialApp(
           home: BoothPage(
-            api: GalleryApi(baseUrl: 'http://server.test'),
+            session: approvedSession(GalleryApi(servers: ['http://server.test'])),
             camera: camera,
             keepAwake: false,
             uploadShot: (_) async {},
@@ -333,56 +242,52 @@ void main() {
       );
     });
 
-    testWidgets('a missing PIN is named, and the keys type in the PIN sheet', (
+    testWidgets('the QR code points guests at the gallery address', (
       tester,
     ) async {
-      final camera = FakeCamera();
-      final a = GalleryApi(baseUrl: 'http://server.test');
+      final session = approvedSession(GalleryApi(servers: ['http://192.168.41.226']))
+        ..galleryUrl = 'https://photos.test/';
       await tester.pumpWidget(
         MaterialApp(
           home: BoothPage(
-            api: a,
-            camera: camera,
+            session: session,
+            camera: FakeCamera(),
             keepAwake: false,
-            uploadShot: (_) async =>
-                throw ApiException('needs PIN', statusCode: 401),
+            uploadShot: (_) async {},
           ),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('needs the admin PIN'), findsOneWidget);
-
-      await tester.tap(find.textContaining('needs the admin PIN'));
-      await tester.pumpAndSettle();
-      expect(find.text('Admin PIN'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(camera.taken, 1); // Enter went to the sheet, not the shutter
+      expect(
+        find.bySemanticsLabel('Scan to see your photos at https://photos.test/'),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('too many wrong PINs is named, and opens the PIN sheet', (
+    testWidgets('a removed phone is named, and tapping asks the server again', (
       tester,
     ) async {
+      final server = TeamServer()..status = 'removed';
+      final session = approvedSession(server.api())..api.deviceToken = 'secret';
       await tester.pumpWidget(
         MaterialApp(
           home: BoothPage(
-            api: GalleryApi(baseUrl: 'http://server.test'),
+            session: session,
             camera: FakeCamera(),
             keepAwake: false,
             uploadShot: (_) async =>
-                throw ApiException('Too many wrong PINs.', statusCode: 429),
+                throw ApiException('Not on the team', statusCode: 401),
           ),
         ),
       );
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
       await tester.pumpAndSettle();
-      expect(find.textContaining('too many wrong PINs'), findsOneWidget);
-      await tester.tap(find.textContaining('too many wrong PINs'));
+      expect(find.textContaining('removed this phone'), findsOneWidget);
+
+      await tester.tap(find.textContaining('removed this phone'));
       await tester.pumpAndSettle();
-      expect(find.text('Admin PIN'), findsOneWidget);
+      expect(session.state, AccessState.none);
     });
   });
 }

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
-import '../screens/server_sheet.dart';
 import 'photo_grid.dart';
 
 /// Loads data, then builds it; a quiet spinner while loading, and a clear
@@ -22,7 +21,7 @@ class Loader<T> extends StatefulWidget {
   )
   builder;
 
-  /// When given, the error names its server and offers to change it.
+  /// When given, "Try again" first looks for the server again (office network or internet).
   final GalleryApi? api;
 
   @override
@@ -58,17 +57,12 @@ class _LoaderState<T> extends State<Loader<T>> {
           return MessageView(
             icon: Icons.cloud_off_outlined,
             title: "Can't reach the server",
-            text: widget.api == null
-                ? 'Check that the server is running, then try again.'
-                : 'Check that the server is running at ${widget.api!.baseUrl}, then try again.',
+            text: "Check the phone's internet connection, then try again.",
             actionLabel: 'Try again',
-            onAction: _reload,
-            secondaryLabel: 'Change server address',
-            onSecondary: widget.api == null
-                ? null
-                : () async {
-                    if (await showServerSheet(context, widget.api!)) _reload();
-                  },
+            onAction: () async {
+              await widget.api?.pickServer();
+              _reload();
+            },
           );
         }
         return RefreshIndicator(

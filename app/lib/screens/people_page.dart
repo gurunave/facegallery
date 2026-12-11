@@ -39,16 +39,13 @@ class PeoplePage extends StatelessWidget {
                 ],
               );
             }
-            final named = people.where((p) => p.name != null).length;
             return CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(
                   child: PageHeader(
                     title: 'People',
-                    subtitle: named == people.length
-                        ? _count(people.length, 'person', 'people')
-                        : '${_count(people.length, 'person', 'people')}. Open someone to give them a name.',
+                    subtitle: _count(people.length, 'person', 'people'),
                   ),
                 ),
                 SliverPadding(
@@ -73,7 +70,7 @@ class PeoplePage extends StatelessWidget {
                                 PersonPage(api: api, personId: people[i].id),
                           ),
                         );
-                        reload(); // the person may have been renamed or lost photos
+                        reload(); // new photos may have come in
                       },
                     ),
                   ),
