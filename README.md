@@ -141,6 +141,10 @@ Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. F
   the page; iPhone HEIC photos work too). They go to the event chosen in the list, and faces
   are sorted just like booth photos. Hide, show, star or delete photos, one at a time or many
   at once. Turn on "Approve new photos" and new photos wait, hidden, until you approve them.
+- **Team**: team members ask for access in the phone app, which sends you a WhatsApp message
+  with their name and a 4-digit code. Check the code and the number it came from, then
+  approve. Approved phones can take and upload photos and nothing else; each photo shows who
+  took it. Remove a phone at any time. Set your WhatsApp number here first.
 - **Gallery access**: close the gallery with a "back soon" message, lock it with a guest
   PIN (typed once per phone), set a time when the link stops working, and turn guest
   downloads on or off.
@@ -175,7 +179,8 @@ Data from before events existed moves into an event called "My event".
 
 ### API
 
-🔒 needs the admin PIN when one is set. Lists default to the current event; pass
+🔒 needs the admin PIN when one is set. 📱 also works for an approved team phone, which sends
+its key in the `X-Device-Token` header (uploads and the live-screen countdown only). Lists default to the current event; pass
 `event=` for another. `include_hidden=true` (🔒) also lists hidden photos.
 
 | Method | Path | |
@@ -190,7 +195,11 @@ Data from before events existed moves into an event called "My event".
 | `GET` · `POST` | `/access` | What this visitor may see (`gallery`: open, pin, closed or expired) · enter a PIN: `{"pin": "…", "scope": "gallery"}` or `"live"` |
 | `GET` | `/live/config` | The live screen's settings and whether it needs a PIN |
 | `POST` 🔒 | `/photos/bulk` | `{"ids": [1, 2], "action": "hide"}`; actions: hide, show, approve, star, unstar, delete |
-| `POST` 🔒 | `/photos` | Upload a photo (multipart field `file`); returns the faces and who they were filed under |
+| `POST` 🔒📱 | `/photos` | Upload a photo (multipart field `file`); returns the faces and who they were filed under, and `device_id` for a team phone |
+| `POST` | `/team/requests` | A team phone asks for access: `{"name": "Priya", "phone": "+91 98450 12345"}`. Returns a 4-digit `code`, a `whatsapp_url` with the request written out, and the phone's secret `token` (only here) |
+| `GET` 📱 | `/team/me` | This phone's request: `waiting` or `approved`; 401 once it was declined or removed |
+| `GET` 🔒 | `/admin/team` | Requests and approved phones, with name, phone number, code and photo count |
+| `POST` 🔒 · `DELETE` 🔒 | `/admin/team/{id}/approve` · `/admin/team/{id}` | Approve a request · decline it or remove a phone (its details are deleted, its photos stay) |
 | `GET` | `/photos` | Photos, newest first (`limit`, `offset`, `status=starred`; `pending` or `hidden` 🔒). Repeat `person=` to get only photos with all those people. The total is in the `X-Total-Count` header |
 | `GET` | `/photos.zip` | The same photos (with `person=`) as one zip file |
 | `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image (`?download=true` to save it as a file) |

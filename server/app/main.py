@@ -6,6 +6,7 @@ Run from the server/ folder:
 import hashlib
 import hmac
 import io
+import secrets
 import logging
 import os
 import re
@@ -17,7 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from html import escape
 from typing import Literal
-from urllib.parse import parse_qs, urlencode
+from collections import defaultdict
+from urllib.parse import parse_qs, quote, urlencode
 
 import numpy as np
 import segno
@@ -60,6 +62,11 @@ BULK_LIMIT = 500
 GALLERY_COOKIE = "fg_gallery"
 LIVE_COOKIE = "fg_live"
 ADMIN_COOKIE = "fg_admin"
+# Team phones (the app): each sends its own secret key once the admin approved it.
+DEVICE_HEADER = "X-Device-Token"
+MAX_WAITING_REQUESTS = 30  # access requests waiting for the admin, all phones together
+REQUESTS_PER_ADDRESS = 5  # access requests one network address may send ...
+REQUEST_WINDOW = 3600  # ... per this many seconds
 
 # ---- caching -----------------------------------------------------------------
 # Image and script addresses carry a ?v= tag that changes whenever the file behind them
@@ -154,6 +161,7 @@ class PhotoOut(BaseModel):
     hidden: bool
     pending: bool = False
     starred: bool = False
+    device_id: int | None = Field(None, description="The team phone that uploaded it (see /admin/team)")
     faces: list[FaceOut]
 
 
@@ -226,6 +234,8 @@ class AdminConfig(BaseModel):
     # The gallery's address from outside the party Wi-Fi (a tunnel such as Cloudflare's),
     # used in shared links and QR codes. Empty: links use the address the guest opened.
     public_url: str = Field("", max_length=200, pattern=r"^(https?://[^\s/?#]+[^\s?#]*)?$")
+    # Team members send their access request here on WhatsApp: country code and number.
+    whatsapp_number: str = Field("", max_length=16, pattern=r"^(\+?[0-9]{7,15})?$")
 
 
 class AdminConfigUpdate(BaseModel):
@@ -253,10 +263,37 @@ class AdminConfigUpdate(BaseModel):
     guest_naming: bool | None = None
     favourites_enabled: bool | None = None
     public_url: str | None = None
+    whatsapp_number: str | None = None
 
 
 class NameIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
+
+
+class AccessRequestIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    phone: str = Field(min_length=7, max_length=24)
+
+
+class TeamAccessOut(BaseModel):
+    id: int
+    name: str
+    status: Literal["waiting", "approved"]
+    code: str = Field(description="Short code the team member sends the admin, to match the request")
+    whatsapp_url: str | None = Field(None, description="Opens WhatsApp with the request written out")
+    token: str | None = Field(None, description="The phone's secret key: only in the reply to the request")
+
+
+class TeamDeviceOut(BaseModel):
+    id: int
+    name: str
+    phone: str
+    code: str
+    status: Literal["waiting", "approved"]
+    created_at: str
+    approved_at: str | None
+    last_seen: str | None
+    photo_count: int
 
 
 class CountdownIn(BaseModel):
@@ -328,6 +365,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             hidden=bool(row["hidden"]),
             pending=bool(row["pending"]),
             starred=bool(row["starred"]),
+            device_id=row["device_id"],
             faces=[
                 FaceOut(
                     id=f["id"],
@@ -380,6 +418,62 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             return True
         return guard.required and guard.is_admin(request)
 
+    # ---- team phones -----------------------------------------------------------
+    def clean_phone(value: str) -> str:
+        """+ and digits only: "+91 98450-12345" -> "+919845012345"."""
+        value = value.strip()
+        digits = "".join(c for c in value if c.isdigit())
+        return ("+" if value.startswith("+") else "") + digits
+
+    def team_device(request: Request, approved: bool = False):
+        """The team phone sending this request (by its secret key), if any."""
+        key = request.headers.get(DEVICE_HEADER)
+        if not key:
+            return None
+        device = store.device_by_token(hashlib.sha256(key.encode()).hexdigest())
+        if device is None or (approved and not device["approved_at"]):
+            return None
+        return device
+
+    def require_uploader(request: Request) -> int | None:
+        """Uploads need the admin PIN or an approved team phone. Returns the phone's id."""
+        if DEVICE_HEADER in request.headers:
+            device = team_device(request)
+            if device is None:
+                raise HTTPException(401, "This phone isn't on the team any more. Ask for access again.")
+            if not device["approved_at"]:
+                raise HTTPException(403, "Waiting for the host to approve this phone")
+            store.touch_device(device["id"])
+            return device["id"]
+        guard.require(request)
+        return None
+
+    def whatsapp_link(request: Request, device) -> str | None:
+        cfg = config()
+        number = cfg.whatsapp_number.lstrip("+")
+        if not number:
+            return None
+        base = (cfg.public_url or str(request.base_url)).rstrip("/")
+        text = (
+            "Hi! Please let me upload photos to Face Gallery.\n"
+            f"Name: {device['name']}\n"
+            f"Code: {device['code']}\n"
+            f"Approve here: {base}/admin#team-{device['id']}"
+        )
+        return f"https://wa.me/{number}?text={quote(text)}"
+
+    def team_access_out(request: Request, device, token: str | None = None) -> TeamAccessOut:
+        return TeamAccessOut(
+            id=device["id"],
+            name=device["name"],
+            status="approved" if device["approved_at"] else "waiting",
+            code=device["code"],
+            whatsapp_url=whatsapp_link(request, device),
+            token=token,
+        )
+
+    recent_requests: dict[str, list[float]] = defaultdict(list)
+
     def expired(cfg: AdminConfig) -> bool:
         when = cfg.gallery_expires_at
         if when is None:
@@ -412,7 +506,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def require_view(request: Request) -> AdminConfig:
         """Guests may look at photos while the gallery is open to them, or through an unlocked live screen."""
         cfg = config()
-        if admin_viewer(request):
+        if admin_viewer(request) or team_device(request, approved=True):
             return cfg
         status = gallery_status(request, cfg)
         if status == "open":
@@ -586,6 +680,8 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                 changes[key] = changes[key].strip()
         if isinstance(changes.get("public_url"), str):
             changes["public_url"] = changes["public_url"].rstrip("/")
+        if isinstance(changes.get("whatsapp_number"), str):
+            changes["whatsapp_number"] = clean_phone(changes["whatsapp_number"])
         merged = {**config().model_dump(), **{k: v for k, v in changes.items() if v is not None}}
         if body.clear_expiry:
             merged["gallery_expires_at"] = None
@@ -600,6 +696,71 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def admin_stats(request: Request):
         guard.require(request)
         return {**store.stats(), "pin_required": guard.required, "active_event": store.active_event_id()}
+
+    # ---- team phones -----------------------------------------------------------
+    @app.post("/team/requests", response_model=TeamAccessOut, status_code=201)
+    def ask_for_access(request: Request, body: AccessRequestIn):
+        """A team member's phone asks to upload photos. Keep the token: it is shown only once."""
+        name = " ".join(body.name.split())
+        phone = clean_phone(body.phone)
+        if not name:
+            raise HTTPException(422, "Type your name")
+        if not 7 <= len(phone.lstrip("+")) <= 15:
+            raise HTTPException(422, "Type your phone number with its country code, like +91 98450 12345")
+        client = request.client.host if request.client else "?"
+        now = time.monotonic()
+        times = [t for t in recent_requests[client] if now - t < REQUEST_WINDOW]
+        if len(times) >= REQUESTS_PER_ADDRESS:
+            raise HTTPException(429, "Too many requests from this network. Try again later.")
+        if store.count_waiting_devices() >= MAX_WAITING_REQUESTS:
+            raise HTTPException(429, "Too many requests are waiting. Ask the host to look at them first.")
+        recent_requests[client] = [*times, now]
+        token = secrets.token_urlsafe(32)
+        code = f"{secrets.randbelow(9000) + 1000}"
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        store.add_device(name, phone, code, token_hash)
+        return team_access_out(request, store.device_by_token(token_hash), token)
+
+    @app.get("/team/me", response_model=TeamAccessOut)
+    def my_access(request: Request):
+        """This phone's request: waiting or approved. 401 when it was declined or removed."""
+        device = team_device(request)
+        if device is None:
+            raise HTTPException(401, "This phone isn't on the team. Ask for access again.")
+        return team_access_out(request, device)
+
+    @app.get("/admin/team", response_model=list[TeamDeviceOut])
+    def list_team(request: Request):
+        guard.require(request)
+        return [
+            TeamDeviceOut(
+                id=d["id"],
+                name=d["name"],
+                phone=d["phone"],
+                code=d["code"],
+                status="approved" if d["approved_at"] else "waiting",
+                created_at=d["created_at"],
+                approved_at=d["approved_at"],
+                last_seen=d["last_seen"],
+                photo_count=d["photo_count"],
+            )
+            for d in store.list_devices()
+        ]
+
+    @app.post("/admin/team/{device_id}/approve", status_code=204)
+    def approve_team_phone(request: Request, device_id: int):
+        guard.require(request)
+        if not store.approve_device(device_id):
+            raise HTTPException(404, "Request not found")
+        return Response(status_code=204)
+
+    @app.delete("/admin/team/{device_id}", status_code=204)
+    def remove_team_phone(request: Request, device_id: int):
+        """Decline a request or remove a phone: it stops working and its owner's details are deleted."""
+        guard.require(request)
+        if not store.delete_device(device_id):
+            raise HTTPException(404, "Request not found")
+        return Response(status_code=204)
 
     # ---- guest access --------------------------------------------------------
     @app.get("/access")
@@ -667,7 +828,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     @app.post("/live/countdown", status_code=204)
     def start_countdown(request: Request, body: CountdownIn):
         """The booth is about to take a photo: the live screen counts down with it (0 shows "Smile!")."""
-        guard.require(request)
+        require_uploader(request)
         countdown["id"] += 1
         countdown["ends"] = time.monotonic() + body.seconds
         return Response(status_code=204)
@@ -746,7 +907,8 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def upload_photo(
         request: Request, background: BackgroundTasks, file: UploadFile = File(...), event: int | None = None
     ):
-        guard.require(request)
+        """Upload a photo: needs the admin PIN, or an approved team phone's X-Device-Token."""
+        device_id = require_uploader(request)
         event_id = event_or_active(event)
         img = read_image(file)
         detected = detect(img)
@@ -756,7 +918,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         img.save(store.photo_dir / filename, "JPEG", quality=90)
         with store.lock:
             try:
-                photo_id = store.add_photo(filename, file.filename, img.width, img.height, event_id, pending)
+                photo_id = store.add_photo(
+                    filename, file.filename, img.width, img.height, event_id, pending, device_id
+                )
                 person_ids, centroids = store.centroids(event_id)
                 matches = match_faces(
                     [d.embedding for d in detected], person_ids, centroids, settings.match_threshold

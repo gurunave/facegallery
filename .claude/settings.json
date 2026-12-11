@@ -1,0 +1,5 @@
+{
+  "enabledPlugins": {
+    "prod-squad@dev-agents": false
+  }
+}

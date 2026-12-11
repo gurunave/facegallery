@@ -62,6 +62,18 @@ CREATE TABLE IF NOT EXISTS name_suggestions (
     created_at TEXT NOT NULL,
     UNIQUE (person_id, name)
 );
+-- Team members' phones: the app asks for access with a name and phone number, the
+-- admin approves it, and the phone then uploads with its own secret key.
+CREATE TABLE IF NOT EXISTS devices (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    code TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    approved_at TEXT,
+    last_seen TEXT
+);
 """
 
 INDEXES = """
@@ -126,6 +138,8 @@ class Store:
             self.db.execute("ALTER TABLE photos ADD COLUMN pending INTEGER NOT NULL DEFAULT 0")
         if "starred" not in columns("photos"):
             self.db.execute("ALTER TABLE photos ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
+        if "device_id" not in columns("photos"):  # which team phone uploaded it
+            self.db.execute("ALTER TABLE photos ADD COLUMN device_id INTEGER")
         if "event_id" not in columns("persons"):
             self.db.execute("ALTER TABLE persons ADD COLUMN event_id INTEGER REFERENCES events(id)")
         with self.lock:
@@ -186,6 +200,7 @@ class Store:
             "pending": one("SELECT COUNT(*) FROM photos WHERE pending = 1"),
             "starred": one("SELECT COUNT(*) FROM photos WHERE starred = 1"),
             "name_suggestions": one("SELECT COUNT(*) FROM name_suggestions"),
+            "team_requests": one("SELECT COUNT(*) FROM devices WHERE approved_at IS NULL"),
             "people": one("SELECT COUNT(DISTINCT person_id) FROM faces"),
             "events": one("SELECT COUNT(*) FROM events"),
             "last_upload": one("SELECT MAX(created_at) FROM photos"),
@@ -279,10 +294,58 @@ class Store:
                 self.db.execute("DELETE FROM events WHERE id = ?", (event["id"],))
             self.db.execute("DELETE FROM settings WHERE key = 'active_event'")
             self.db.commit()
-            for path in self.thumb_dir.glob("*.jpg"):
-                path.unlink(missing_ok=True)
+            for path in self.thumb_dir.iterdir():
+                if path.suffix in (".jpg", ".webp"):
+                    path.unlink(missing_ok=True)
             self.active_event_id()
             return photos
+
+    # ---- team phones ----------------------------------------------------
+    def add_device(self, name: str, phone: str, code: str, token_hash: str) -> int:
+        with self.lock:
+            device_id = self._next_id("devices")
+            self.db.execute(
+                "INSERT INTO devices (id, name, phone, code, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (device_id, name, phone, code, token_hash, _now()),
+            )
+            self.db.commit()
+            return device_id
+
+    def device_by_token(self, token_hash: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM devices WHERE token_hash = ?", (token_hash,)).fetchone()
+
+    def list_devices(self) -> list[sqlite3.Row]:
+        """Waiting requests first (newest first), then approved phones."""
+        return self.db.execute(
+            """
+            SELECT d.*, (SELECT COUNT(*) FROM photos p WHERE p.device_id = d.id) AS photo_count
+            FROM devices d
+            ORDER BY d.approved_at IS NOT NULL, d.id DESC
+            """
+        ).fetchall()
+
+    def count_waiting_devices(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM devices WHERE approved_at IS NULL").fetchone()[0]
+
+    def approve_device(self, device_id: int) -> bool:
+        with self.lock:
+            cur = self.db.execute(
+                "UPDATE devices SET approved_at = COALESCE(approved_at, ?) WHERE id = ?", (_now(), device_id)
+            )
+            self.db.commit()
+            return cur.rowcount > 0
+
+    def delete_device(self, device_id: int) -> bool:
+        """Forget a phone and its owner's details. Their photos stay, without a name."""
+        with self.lock:
+            self.db.execute("UPDATE photos SET device_id = NULL WHERE device_id = ?", (device_id,))
+            cur = self.db.execute("DELETE FROM devices WHERE id = ?", (device_id,))
+            self.db.commit()
+            return cur.rowcount > 0
+
+    def touch_device(self, device_id: int) -> None:
+        self.db.execute("UPDATE devices SET last_seen = ? WHERE id = ?", (_now(), device_id))
+        self.db.commit()
 
     # ---- persons -------------------------------------------------------
     def centroids(self, event_id: int) -> tuple[list[int], np.ndarray]:
@@ -459,13 +522,14 @@ class Store:
         height: int,
         event_id: int,
         pending: bool = False,
+        device_id: int | None = None,
     ) -> int:
         """A pending photo waits, hidden, until an admin approves it."""
         photo_id = self._next_id("photos")
         self.db.execute(
-            "INSERT INTO photos (id, event_id, filename, original_name, width, height, created_at, hidden, pending)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (photo_id, event_id, filename, original_name, width, height, _now(), int(pending), int(pending)),
+            "INSERT INTO photos (id, event_id, filename, original_name, width, height, created_at, hidden, pending,"
+            " device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (photo_id, event_id, filename, original_name, width, height, _now(), int(pending), int(pending), device_id),
         )
         return photo_id
 
