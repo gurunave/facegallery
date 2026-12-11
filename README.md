@@ -35,7 +35,7 @@ address, for example `http://192.168.1.10:8000/`). API docs: http://localhost:80
 
 ### Run it on Proxmox
 
-`deploy/proxmox/create-ct.sh` makes an Ubuntu 24.04 container (CT) on a Proxmox host and
+`deploy/proxmox/create-ct.sh` makes a Debian 13 container (CT) on a Proxmox host and
 runs the server in it as a service that starts with the CT. In the Proxmox web UI open
 your node's **Shell** and run:
 
@@ -56,6 +56,8 @@ The CT gets 4 cores, 4 GB RAM and a 32 GB disk on `local-lvm` (or the first stor
 holds containers) with DHCP on `vmbr0`. Change any of it by putting settings in front of
 the command, for example
 `CT_CORES=6 CT_RAM=8192 CT_DISK=64 CT_IP=192.168.1.50/24 CT_GW=192.168.1.1 bash -c "$(curl ...)"`.
+It uses a Debian 13 template if one is downloaded, otherwise Ubuntu 24.04 or Debian 12
+(downloading it if needed); pick one yourself with `CT_TEMPLATE=<file name>`.
 All settings are listed at the top of the script.
 
 | Inside the CT | |

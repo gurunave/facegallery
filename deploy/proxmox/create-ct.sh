@@ -5,13 +5,14 @@
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/gurunave/facegallery/main/deploy/proxmox/create-ct.sh)"
 #
 # It asks for the admin PIN and an optional Cloudflare Tunnel token, then creates an
-# Ubuntu 24.04 container, installs the server as a service and prints its address.
+# Debian 13 (or Ubuntu 24.04) container, installs the server as a service and prints its address.
 # Every setting below can be given as an environment variable in front of the command,
 # for example:  CT_RAM=8192 CT_IP=192.168.1.50/24 CT_GW=192.168.1.1 bash -c "$(curl ...)"
 set -euo pipefail
 
 CTID=${CTID:-}                       # default: next free ID
 CT_HOSTNAME=${CT_HOSTNAME:-facegallery}
+CT_TEMPLATE=${CT_TEMPLATE:-}             # template file name; default: Debian 13, Ubuntu 24.04 or Debian 12, whichever is there
 CT_CORES=${CT_CORES:-4}              # face detection is CPU work; more cores = faster uploads
 CT_RAM=${CT_RAM:-4096}               # MB
 CT_SWAP=${CT_SWAP:-1024}             # MB
@@ -79,14 +80,37 @@ if [[ -z $CT_STORAGE ]]; then
   [[ -n $CT_STORAGE ]] || die "no storage for containers found. Set CT_STORAGE=..."
 fi
 
-say "Finding the Ubuntu 24.04 template"
-pveam update >/dev/null || echo "Warning: could not refresh the template list; using the cached one." >&2
-TEMPLATE=$(pveam available --section system | awk '{print $2}' | grep -E '^ubuntu-24\.04-standard_.*_amd64\.tar\.(zst|gz|xz)$' | sort -V | tail -n1)
-[[ -n $TEMPLATE ]] || die "no ubuntu-24.04-standard template offered by pveam."
-if ! pveam list "$TEMPLATE_STORAGE" | grep -q "$TEMPLATE"; then
+# Template: CT_TEMPLATE if given, else one already downloaded, else download one.
+# Preference: Debian 13, Ubuntu 24.04, Debian 12 (all have Python 3.11+).
+say "Choosing the container template"
+prefs=('debian-13-standard_' 'ubuntu-24\.04-standard_' 'debian-12-standard_')
+tpl_re='_amd64\.tar\.(zst|gz|xz)$'
+local_tpls=$(pveam list "$TEMPLATE_STORAGE" 2>/dev/null | awk 'NR>1 {sub(/^.*vztmpl\//, "", $1); print $1}')
+TEMPLATE=${CT_TEMPLATE:-}
+if [[ -z $TEMPLATE ]]; then
+  for p in "${prefs[@]}"; do
+    TEMPLATE=$(grep -E "^$p.*$tpl_re" <<<"$local_tpls" | sort -V | tail -n1 || true)
+    [[ -n $TEMPLATE ]] && break
+  done
+fi
+if [[ -z $TEMPLATE ]]; then
+  pveam update >/dev/null || echo "Warning: could not refresh the template list; using the cached one." >&2
+  available=$(pveam available --section system | awk '{print $2}')
+  for p in "${prefs[@]}"; do
+    TEMPLATE=$(grep -E "^$p.*$tpl_re" <<<"$available" | sort -V | tail -n1 || true)
+    [[ -n $TEMPLATE ]] && break
+  done
+  [[ -n $TEMPLATE ]] || die "no Debian 13, Ubuntu 24.04 or Debian 12 template found. Set CT_TEMPLATE=<file name>."
+fi
+if ! grep -qxF "$TEMPLATE" <<<"$local_tpls"; then
   say "Downloading $TEMPLATE to $TEMPLATE_STORAGE"
   pveam download "$TEMPLATE_STORAGE" "$TEMPLATE"
 fi
+case $TEMPLATE in
+  ubuntu-*) CT_OSTYPE=ubuntu ;;
+  *) CT_OSTYPE=debian ;;
+esac
+echo "Using $TEMPLATE"
 
 net="name=eth0,bridge=$CT_BRIDGE,ip=$CT_IP"
 [[ -n $CT_GW ]] && net+=",gw=$CT_GW"
@@ -96,7 +120,7 @@ net="name=eth0,bridge=$CT_BRIDGE,ip=$CT_IP"
 say "Creating CT $CTID ($CT_HOSTNAME): $CT_CORES cores, ${CT_RAM} MB RAM, ${CT_DISK} GB on $CT_STORAGE"
 pct create "$CTID" "$TEMPLATE_STORAGE:vztmpl/$TEMPLATE" \
   --hostname "$CT_HOSTNAME" \
-  --ostype ubuntu \
+  --ostype "$CT_OSTYPE" \
   --cores "$CT_CORES" \
   --memory "$CT_RAM" \
   --swap "$CT_SWAP" \
