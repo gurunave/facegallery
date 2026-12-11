@@ -515,9 +515,28 @@ function layoutFaces() {
   els.facesMore.setAttribute("aria-expanded", String(state.facesExpanded));
   els.facesMore.textContent = state.facesExpanded ? "Show less" : `See all ${state.persons.size}`;
   const row = els.faces;
+  clipToTwoRows(row, open);
   const overflows = row.scrollWidth > row.clientWidth + 1 || row.scrollHeight > row.clientHeight + 1;
   els.facesMore.hidden = Boolean(state.query.trim()) || (!state.facesExpanded && !overflows);
   row.classList.toggle("more-right", !open && row.scrollWidth - row.scrollLeft - row.clientWidth > 4);
+}
+
+/// On a laptop, collapsed faces show exactly two rows. Faces with and without a name are
+/// different heights, so measure where the second row ends instead of guessing.
+function clipToTwoRows(row, open) {
+  if (open || !matchMedia("(min-width: 900px)").matches) {
+    row.style.maxHeight = "";
+    return;
+  }
+  const faces = [...row.querySelectorAll(":scope > .face")];
+  const tops = [...new Set(faces.map((f) => f.offsetTop))].sort((a, b) => a - b);
+  if (tops.length < 3) {
+    row.style.maxHeight = "none";
+    return;
+  }
+  // Cut off just where the third row starts.
+  const third = faces.find((f) => f.offsetTop === tops[2]);
+  row.style.maxHeight = `${Math.floor(third.getBoundingClientRect().top - row.getBoundingClientRect().top)}px`;
 }
 
 els.facesMore.addEventListener("click", () => {
