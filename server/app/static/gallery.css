@@ -184,17 +184,28 @@ h1 {
 }
 .face-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .face:hover .face-img { transform: translateY(-1px); }
-.face[aria-pressed="true"] .face-img { outline-color: var(--heather); }
-/* a tick on chosen faces, so it isn't colour alone */
+.face { transition: background-color 160ms ease, box-shadow 160ms ease; }
+.face-img img { transition: opacity 160ms ease, filter 160ms ease; }
+/* Chosen faces: a tinted card, a thick ring and a tick, so it's clear at a glance (not colour alone). */
+.face[aria-pressed="true"] {
+  background: var(--heather-soft);
+  box-shadow: inset 0 0 0 2px var(--heather);
+}
+.face[aria-pressed="true"] .face-img { outline: 4px solid var(--heather); outline-offset: 3px; overflow: visible; }
+.face[aria-pressed="true"] .face-img img { border-radius: var(--pebble); }
 .face[aria-pressed="true"] .face-img::after {
   content: "✓";
-  position: absolute; right: 4px; bottom: 4px;
-  width: 22px; height: 22px; display: grid; place-items: center;
+  position: absolute; right: -8px; top: -8px;
+  width: 28px; height: 28px; display: grid; place-items: center;
   border-radius: 50%; background: var(--heather); color: #fff;
-  font: 700 13px/1 var(--sans);
-  box-shadow: 0 0 0 2px var(--paper);
+  font: 800 16px/1 var(--sans);
+  box-shadow: 0 0 0 3px var(--paper);
 }
-.face[aria-pressed="true"] .face-name { font-weight: 700; }
+.face[aria-pressed="true"] .face-name,
+.face[aria-pressed="true"] .face-count { font-weight: 700; color: var(--ink); }
+/* Once someone is chosen, the others step back, so the chosen ones stand out. */
+.faces-row:has(.face[aria-pressed="true"]) .face[aria-pressed="false"] .face-img img { opacity: 0.55; filter: grayscale(0.5); }
+.faces-row:has(.face[aria-pressed="true"]) .face[aria-pressed="false"]:hover .face-img img { opacity: 1; filter: none; }
 .face-name {
   max-width: 100%;
   font: 500 13px/1.3 var(--sans);
