@@ -72,6 +72,29 @@ To update to the latest code (photos and settings are kept), run on the Proxmox 
 `env ADMIN_PIN=new-pin` before `bash`. `deploy/proxmox/install.sh` also works on its own on
 any Ubuntu 24.04 or Debian 12+ machine or VM.
 
+### Move the data to another server
+
+All data (photos, faces, people, events and admin-page settings) is in `DATA_DIR`.
+`deploy/backup.py` packs it into one file; it needs only Python 3, works on Windows too,
+and can run while the server is running. `deploy/proxmox/restore.sh` puts it on the new
+server, stopping the server while it does and keeping the old data in
+`/var/lib/facegallery/previous-<date>`. The face model and `ADMIN_PIN` aren't in the backup.
+
+From a Windows or other PC to the Proxmox CT:
+
+```bash
+python deploy\backup.py server\data facegallery-backup.tar.gz      # on the old PC
+scp facegallery-backup.tar.gz root@<proxmox-host>:/root/             # copy to the Proxmox host
+pct push <CTID> /root/facegallery-backup.tar.gz /root/facegallery-backup.tar.gz   # on the Proxmox host
+pct exec <CTID> -- bash /opt/facegallery/deploy/proxmox/restore.sh /root/facegallery-backup.tar.gz
+```
+
+From one Linux server or CT straight to another, over SSH (run on the new one):
+
+```bash
+ssh root@<old-server> 'python3 /opt/facegallery/deploy/backup.py /var/lib/facegallery -' | bash /opt/facegallery/deploy/proxmox/restore.sh -
+```
+
 ### Guest gallery
 
 A plain HTML page served by the server, so it loads quickly on any phone with no app
