@@ -224,6 +224,9 @@ class AdminConfig(BaseModel):
     # polaroid: prints dropping onto a pile; pair: two photos side by side; filmstrip: one photo with
     # a strip of the latest below; spotlight: single photos, and now and then one person with theirs
     live_layout: Literal["single", "mosaic", "mixed", "polaroid", "pair", "filmstrip", "spotlight"] = "mixed"
+    # normal: title above and footer below; large: smaller title and footer; full: no title, the
+    # photo fills the screen and the footer sits on top of it
+    live_size: Literal["normal", "large", "full"] = "normal"
     live_names: bool = True
     live_motion: bool = True
     live_counter: bool = True
@@ -256,6 +259,7 @@ class AdminConfigUpdate(BaseModel):
     live_title: str | None = None
     live_message: str | None = None
     live_layout: str | None = None
+    live_size: str | None = None
     live_names: bool | None = None
     live_motion: bool | None = None
     live_counter: bool | None = None
@@ -823,6 +827,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             "title": cfg.live_title,
             "message": cfg.live_message,
             "layout": cfg.live_layout,
+            "size": cfg.live_size,
             "names": cfg.live_names,
             "motion": cfg.live_motion,
             "counter": cfg.live_counter,

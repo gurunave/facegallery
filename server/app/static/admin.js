@@ -876,6 +876,7 @@ async function fillLive() {
   f.live_title.value = c.live_title;
   f.live_message.value = c.live_message;
   f.live_layout.value = c.live_layout;
+  f.live_size.value = c.live_size;
   for (const key of ["live_names", "live_motion", "live_counter", "live_countdown"]) f[key].checked = c[key];
 }
 
@@ -893,6 +894,7 @@ $("live-form").addEventListener("submit", async (e) => {
         live_title: f.live_title.value,
         live_message: f.live_message.value,
         live_layout: f.live_layout.value,
+        live_size: f.live_size.value,
         live_names: f.live_names.checked,
         live_motion: f.live_motion.checked,
         live_counter: f.live_counter.checked,

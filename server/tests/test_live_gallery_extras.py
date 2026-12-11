@@ -79,6 +79,25 @@ def test_live_layouts_are_saved_and_offered_on_the_admin_page(pinned):
         assert pinned.get("/live/config").json()["layout"] == layout
 
 
+def test_live_photo_size_is_saved_and_offered_on_the_admin_page(pinned):
+    import re
+    import typing
+    from pathlib import Path
+
+    from app.main import AdminConfig
+
+    static = Path(__file__).parent.parent / "app" / "static"
+    allowed = set(typing.get_args(AdminConfig.model_fields["live_size"].annotation))
+    admin = (static / "admin.html").read_text()
+    in_admin = set(re.findall(r'<option value="([a-z]+)"', admin.split('name="live_size"')[1].split("</select>")[0]))
+    assert allowed == in_admin == {"normal", "large", "full"}
+    assert pinned.get("/live/config").json()["size"] == "normal"
+    for size in ["large", "full", "normal"]:
+        configure(pinned, live_size=size)
+        assert pinned.get("/live/config").json()["size"] == size
+    assert pinned.put("/admin/settings", json={"live_size": "huge"}, headers=PIN).status_code == 422
+
+
 def test_unknown_looks_are_refused(pinned):
     for key, value in [("live_theme", "disco"), ("live_layout", "grid"), ("gallery_theme", "neon"), ("gallery_layout", "list")]:
         assert pinned.put("/admin/settings", json={key: value}, headers=PIN).status_code == 422
