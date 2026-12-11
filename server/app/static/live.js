@@ -116,7 +116,7 @@ const THEMES = {
 // Settings from the admin page; refreshed every poll.
 let live = {
   status: "open", interval: 7, starred_only: false, theme: "christmas", title: "", message: "",
-  layout: "mixed", names: true, motion: true, counter: true, countdown: true,
+  layout: "mixed", size: "normal", names: true, motion: true, counter: true, countdown: true,
 };
 
 let recent = []; // newest first
@@ -132,6 +132,7 @@ let shown = []; // the photo ids on screen (single, pair, spot)
 let singlesSinceWall = 0;
 let failures = 0;
 let lastLayout = null;
+let lastSize = null;
 
 function themeOf() {
   return THEMES[live.theme] || THEMES.christmas;
@@ -146,6 +147,11 @@ async function loadConfig() {
   document.body.classList.add(`theme-${themeName}`);
   buildFx(themeName);
   document.body.classList.toggle("motion", live.motion && !reduceMotion);
+  for (const size of ["large", "full"]) document.body.classList.toggle(`size-${size}`, live.size === size);
+  if (live.size !== lastSize) {
+    lastSize = live.size;
+    requestAnimationFrame(() => updateStrip()); // the strip re-centres for the new width
+  }
   kickerText.textContent = theme.kicker;
   if (live.title) titleEl.textContent = live.title;
   else if (titleEl.innerHTML !== theme.title) titleEl.innerHTML = theme.title;
