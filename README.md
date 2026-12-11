@@ -1,6 +1,6 @@
 # Face Gallery downloads
 
-Android app for the **photo team**: Face Gallery 1.3.0, from branch `claude/app-team-access` (commit 63b1b8d).
+Android app for the **photo team**: Face Gallery 1.3.0, from `main` (commit 3befb66, PR #23).
 
 **Install:** download [face-gallery-1.3.0.apk](face-gallery-1.3.0.apk?raw=1) on an Android phone (Android 7 or later) and open it. Allow installing from your browser or file app when Android asks.
 
