@@ -189,7 +189,7 @@ def test_downloads_can_be_turned_off(pinned, engine):
     g = guest(pinned)
     assert g.get("/access").json()["downloads"] is False
     assert g.get(photo["url"]).status_code == 200  # still viewable
-    assert g.get(f"{photo['url']}?download=true").status_code == 403
+    assert g.get(f"{photo['url']}&download=true").status_code == 403
     assert g.get("/photos.zip").status_code == 403
     assert g.get("/photos.zip", headers=PIN).status_code == 200
 

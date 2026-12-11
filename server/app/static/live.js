@@ -275,6 +275,13 @@ function advance() {
 
 // ---- one photo at a time ---------------------------------------------------------------
 
+// A photo's preview address with its ?v= tag, so the screen's browser keeps it.
+function previewUrl(id, size) {
+  const photo = recent.find((p) => p.id === id);
+  const url = photo?.preview_url || `/photos/${id}/preview`;
+  return size ? `${url}${url.includes("?") ? "&" : "?"}size=${size}` : url;
+}
+
 function showSingle(id, isFresh) {
   current = id;
   mode = "single";
@@ -293,7 +300,7 @@ function showSingle(id, isFresh) {
     showNames(id, isFresh);
   };
   next.alt = isFresh ? "Photo just taken" : "Photo from the booth";
-  next.src = `/photos/${id}/preview?size=screen`;
+  next.src = previewUrl(id, "screen");
 }
 
 function showNames(id, isFresh) {
@@ -369,7 +376,7 @@ function placeInCell(cell, id, delay = 0) {
     }, delay);
   };
   cell.append(img);
-  img.src = `/photos/${id}/preview`;
+  img.src = previewUrl(id);
 }
 
 function swapOne() {

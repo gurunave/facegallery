@@ -112,7 +112,7 @@ def test_photo_download_is_an_attachment(client, engine):
     engine.register(RED, [identity(1)])
     photo = upload(client, RED).json()
     assert "content-disposition" not in client.get(photo["url"]).headers
-    r = client.get(photo["url"] + "?download=true")
+    r = client.get(photo["url"] + "&download=true")
     assert r.headers["content-disposition"] == f'attachment; filename="face-gallery-{photo["id"]}.jpg"'
 
 

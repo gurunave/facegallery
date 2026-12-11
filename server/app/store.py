@@ -336,7 +336,10 @@ class Store:
                    COUNT(DISTINCT f.photo_id) AS photo_count,
                    (SELECT f2.id FROM faces f2 JOIN photos ph2 ON ph2.id = f2.photo_id
                     WHERE f2.person_id = p.id {visible2}
-                    ORDER BY f2.score DESC LIMIT 1) AS cover_face_id
+                    ORDER BY f2.score DESC, f2.id LIMIT 1) AS cover_face_id,
+                   (SELECT ph2.filename FROM faces f2 JOIN photos ph2 ON ph2.id = f2.photo_id
+                    WHERE f2.person_id = p.id {visible2}
+                    ORDER BY f2.score DESC, f2.id LIMIT 1) AS cover_filename
             FROM persons p
             JOIN faces f ON f.person_id = p.id
             JOIN photos ph ON ph.id = f.photo_id {visible}
