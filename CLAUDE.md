@@ -144,12 +144,13 @@ flutter build apk --release     # build/app/outputs/flutter-apk/app-release.apk
 
 | | |
 | --- | --- |
-| Host | Proxmox, container **CT 103**, Debian 13 |
+| Host | Proxmox host `pve` at **192.168.41.235** (SSH as root with a key), container **CT 103**, Debian 13 |
 | Address | **http://192.168.41.226/** (port 80, `FG_PORT=80`) |
 | Public | Cloudflare Tunnel (`cloudflared` service in the CT), public hostname → service HTTP `localhost:80` |
 | Code | `/opt/facegallery` (git checkout + `.venv`) |
 | Data | `/var/lib/facegallery` (`DATA_DIR`: DB, photos, thumbs, face model) |
 | Settings | `/etc/facegallery/facegallery.env` (`ADMIN_PIN`, `FG_BRANCH`, `FG_PORT`) |
+| Shell | CT 103 has no SSH key (password only): run commands from `pve` with `ssh root@192.168.41.235 'pct exec 103 -- <command>'` |
 | Service | `systemctl status facegallery`, `journalctl -u facegallery -f` (runs as user `facegallery`) |
 | Old server | 192.168.40.234 (Windows PC), data migrated to CT 103 on 2026-12-11 |
 
@@ -193,17 +194,19 @@ see the top of the script).
 
 ## Open work (as of 2026-12-11)
 
-All earlier PRs are merged into `main` (#8 version 1.2.1, #13 gallery sharing features,
-#15 backup/restore/diagnose scripts). If CT 103 hasn't been updated since, run the
-update command above to load them.
+All PRs up to #16 are merged into `main`, and CT 103 runs the latest `main` (updated
+2026-12-11: 63 photos, 49 people). The public gallery address is set in Admin to the
+tunnel's https URL.
 
 Pending:
 
-- **App 1.2.2** is not built yet. It's needed for the live-screen "Smile!" countdown
-  banner (the booth app tells the server when it starts a countdown, from PR 10) and
-  anything else changed in `app/` since 1.2.1. Build with the 1.2.1 key (above), bump to
-  `1.2.2+5`, publish to `downloads`.
-- Once the server runs the latest `main`, set Admin → Gallery access → Public gallery
-  address to the tunnel's https URL so WhatsApp links and QR codes work off the Wi‑Fi.
+- **Backups:** nothing backs up `/var/lib/facegallery` yet. Simplest option: a nightly
+  Proxmox backup job for CT 103 on `pve`; or run `deploy/backup.py` on a schedule and
+  copy the archive off the box.
+- **App:** no new build is needed. The booth countdown call (`POST /live/countdown`,
+  PR #10) is already in 1.2.1, and nothing under `app/` has changed since. If the live
+  screen ever shows no "Smile!" banner while the booth counts down, the 1.2.1 APK was
+  probably built before #10 was merged: then build `1.2.2+5` with the 1.2.1 key (above)
+  and publish it to `downloads`.
 - Ideas from README "Next steps": per-user sign-in; object storage and a vector DB
-  (pgvector) once photo counts grow; scheduled backups of `/var/lib/facegallery`.
+  (pgvector) once photo counts grow.
