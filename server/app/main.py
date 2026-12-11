@@ -26,6 +26,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+try:  # iPhone photos (HEIC), for uploads from the admin page
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+except ImportError:  # optional: without it, HEIC files are refused as "not an image"
+    pass
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 

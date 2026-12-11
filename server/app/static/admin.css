@@ -148,6 +148,19 @@ textarea { resize: vertical; }
 
 /* ---- photos ---- */
 .toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+/* ---- upload ---- */
+.upload {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  margin: 16px 0 4px; padding: 14px 16px;
+  border: 2px dashed var(--line); border-radius: 14px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.upload.dragging { border-color: var(--eucalyptus); background: var(--eucalyptus-soft); }
+.upload p { flex: 1 1 260px; }
+.upload-progress { flex: 1 1 100%; display: flex; align-items: center; gap: 12px; }
+.upload-progress[hidden] { display: none; }
+.upload-progress progress { flex: 1 1 auto; height: 10px; accent-color: var(--eucalyptus); }
+.upload-progress span { font-weight: 600; white-space: nowrap; }
 .segmented { display: inline-flex; background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
 .segmented button {
   background: none; border: 0; border-radius: 999px; padding: 7px 12px;
