@@ -76,8 +76,15 @@ working notes for developing and maintaining it.
 
 ### App notes
 
-- Base URL is set in the app (Settings → Server address and PIN) and saved; the
-  `--dart-define=API_BASE_URL=...` value is only the first-run default.
+- The app is for the photo team only (since 1.3.0): take/upload photos, booth, read-only
+  People and Photos. No admin features and no PIN: a phone asks for access
+  (`POST /team/requests`, name + WhatsApp number), the host approves it on the admin page
+  (Team tab), and the phone sends its own key in `X-Device-Token`. The key and status are
+  kept in shared preferences (`team_*`); `lib/team_session.dart` holds them.
+- Server addresses are built in, no setting: `LAN_URL` (default `http://192.168.41.226`)
+  first with a 2 s check, then `PUBLIC_URL`. `PUBLIC_URL` is not in the code (public
+  repo): always build with `--dart-define=PUBLIC_URL=https://<public gallery address>`
+  (the address set in Admin → Gallery access → public address).
 - Booth mode: Bluetooth shutter remotes act as keyboards (volume up/down, Enter, Space,
   camera, play/pause); presses < 0.8 s apart count once; countdown off/3/5 s; photos are
   saved the way the phone is held (uses `sensors_plus`); failed uploads queue on the
@@ -119,21 +126,26 @@ given clones to `$HOME\facegallery`, so a user's live data on Windows may be in
 cd app
 flutter pub get
 flutter analyze && flutter test
-flutter build apk --release     # build/app/outputs/flutter-apk/app-release.apk
+flutter build apk --release --dart-define=PUBLIC_URL=https://<public gallery address>
+# → build/app/outputs/flutter-apk/app-release.apk
 ```
 
 - **Signing:** `android/app/build.gradle.kts` signs release builds with the **debug key**
-  (no release keystore yet). Installed phones have 1.2.0/1.2.1 signed with one specific
-  debug key, so every new APK must be signed with the same key or it won't install over
-  the old app (users would have to uninstall and lose settings).
-  The key is `debug.keystore` (standard debug credentials: store/key password `android`,
-  alias `androiddebugkey`). A copy is in the Claude project files
-  (`android-signing/debug.keystore`). Put it at `%USERPROFILE%\.android\debug.keystore`
-  (Windows) or `~/.android/debug.keystore` before building. Never commit it.
-  Check a build with `apksigner verify --print-certs app-release.apk` and compare the
-  SHA-256 with the 1.2.1 APK on the `downloads` branch.
+  (no release keystore yet). 1.2.0/1.2.1 were signed with a debug key that is lost, so
+  1.3.0 uses a new one: the debug key of the Windows PC that builds it
+  (`%USERPROFILE%\.android\debug.keystore`, made by the first Flutter build; standard
+  debug credentials: store/key password `android`, alias `androiddebugkey`). Phones with
+  1.2.x must uninstall the old app before installing 1.3.0. Keep a copy of that keystore
+  somewhere safe (not in git): every later APK must be signed with it, or phones have to
+  uninstall again. Check a build with `apksigner verify --print-certs app-release.apk`
+  and compare the SHA-256 with the previous APK on the `downloads` branch.
+  1.3.0 key SHA-256: `c5f16affae957c832f9598672bd2a092832bdea835393b75b5ca05640a178149`.
+- **Office network:** the FortiGate inspects SSL, and Java doesn't trust its certificate,
+  so Gradle can't download. Build with `$env:JAVA_TOOL_OPTIONS =
+  '-Djavax.net.ssl.trustStoreType=Windows-ROOT'` (Java uses the Windows certificates).
+  Release lint is off in `app/build.gradle.kts` (its detector crashes with AGP 9.3).
 - **Versioning:** `version: X.Y.Z+N` in `app/pubspec.yaml`; `N` (versionCode) must
-  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4 (`main` is at 1.2.1+4).
+  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key). Keep `appVersion` in `app/lib/config.dart` in step.
 - **Publishing:** commit the APK as `face-gallery-<version>.apk` to the `downloads`
   branch and update its README. Phone link:
   `https://github.com/gurunave/facegallery/raw/downloads/face-gallery-<version>.apk`.

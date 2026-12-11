@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fake_server.dart';
+
 KeyDownEvent down(LogicalKeyboardKey key) => KeyDownEvent(
   physicalKey: PhysicalKeyboardKey.audioVolumeUp,
   logicalKey: key,
@@ -230,7 +232,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: BoothPage(
-            api: GalleryApi(baseUrl: 'http://192.168.1.10:8000'),
+            session: approvedSession(
+              GalleryApi(servers: ['http://192.168.1.10:8000']),
+            ),
             camera: camera,
             keepAwake: false,
             uploadShot: (shot) async => sent.add(shot.path),

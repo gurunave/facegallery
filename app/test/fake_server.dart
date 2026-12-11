@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:facegallery/api.dart';
+import 'package:facegallery/team_session.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -65,5 +66,11 @@ GalleryApi fakeApi({
     }
     return json({'detail': 'Not found'}, 404);
   });
-  return GalleryApi(baseUrl: 'http://server.test', client: client);
+  return GalleryApi(servers: ['http://server.test'], client: client);
 }
+
+/// A phone the host has approved, as the app has it after starting.
+TeamSession approvedSession(GalleryApi api, {String name = 'Priya'}) =>
+    TeamSession(api)
+      ..state = AccessState.approved
+      ..name = name;

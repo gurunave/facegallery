@@ -29,6 +29,12 @@ android {
         versionName = flutter.versionName
     }
 
+    // Android lint's release check crashes inside one of its own detectors with this
+    // Gradle plugin; the Dart code is checked by `flutter analyze` instead.
+    lint {
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

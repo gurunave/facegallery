@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api.dart';
-import '../screens/server_sheet.dart';
+import '../team_session.dart';
 import '../theme.dart';
 import 'booth_camera.dart';
 import 'shutter.dart';
@@ -24,18 +24,18 @@ const _scrim = Color(0x99111714);
 class BoothPage extends StatefulWidget {
   const BoothPage({
     super.key,
-    required this.api,
+    required this.session,
     this.camera,
     this.uploadShot,
     this.keepAwake = true,
   });
 
-  final GalleryApi api;
+  final TeamSession session;
 
   /// The camera to use; the phone's camera when null.
   final BoothCamera? camera;
 
-  /// Sends a photo; reads the file and uploads it to [api] when null.
+  /// Sends a photo; reads the file and uploads it when null.
   final Future<void> Function(Shot shot)? uploadShot;
 
   /// Keeps the screen on while the booth is open.
@@ -147,7 +147,7 @@ class BoothPageState extends State<BoothPage>
     String two(int n) => n.toString().padLeft(2, '0');
     final name =
         'booth-${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}${two(t.second)}.jpg';
-    await widget.api.uploadPhoto(bytes, name);
+    await widget.session.api.uploadPhoto(bytes, name);
   }
 
   static void _deleteQuietly(String path) {
@@ -165,7 +165,7 @@ class BoothPageState extends State<BoothPage>
     _shotError = null;
     // Best effort: the live screen counts down too. A slow or missing server never holds up the shot.
     unawaited(
-      widget.api
+      widget.session.api
           .liveCountdown(_delay)
           .timeout(const Duration(seconds: 3))
           .catchError((Object _) {}),
@@ -262,7 +262,7 @@ class BoothPageState extends State<BoothPage>
 
   @override
   Widget build(BuildContext context) {
-    final galleryUrl = '${widget.api.baseUrl}/';
+    final galleryUrl = widget.session.guestGalleryUrl;
     final wide = MediaQuery.sizeOf(context).width > 600;
     return PopScope(
       canPop: false,
@@ -390,14 +390,8 @@ class BoothPageState extends State<BoothPage>
                               cameraReady: _cameraReady,
                               shotError: _shotError,
                               onRetry: queue.retry,
-                              onFixPin: () async {
-                                if (await showServerSheet(
-                                  context,
-                                  widget.api,
-                                )) {
-                                  queue.retry();
-                                }
-                              },
+                              // The host removed this phone: back to asking for access.
+                              onAccessLost: widget.session.refresh,
                             ),
                           ),
                         ),
@@ -447,7 +441,7 @@ class _StatusPill extends StatelessWidget {
     required this.cameraReady,
     required this.shotError,
     required this.onRetry,
-    required this.onFixPin,
+    required this.onAccessLost,
   });
 
   final UploadQueue queue;
@@ -455,7 +449,7 @@ class _StatusPill extends StatelessWidget {
   final bool cameraReady;
   final String? shotError;
   final VoidCallback onRetry;
-  final VoidCallback onFixPin;
+  final VoidCallback onAccessLost;
 
   @override
   Widget build(BuildContext context) {
@@ -488,18 +482,14 @@ class _StatusPill extends StatelessWidget {
             s.lastError is ApiException &&
             test(s.lastError as ApiException),
       );
-      final needsPin = failedWith((e) => e.needsPin);
-      final lockedOut = !needsPin && failedWith((e) => e.lockedOut);
-      icon = needsPin || lockedOut ? Icons.lock_outline : Icons.error_outline;
-      text = needsPin
-          ? "${_photos(failed)} couldn't be uploaded: the server needs the admin PIN. "
-                'Tap to add it.'
-          : lockedOut
-          ? "${_photos(failed)} couldn't be uploaded: too many wrong PINs. "
-                'Check the PIN, then try again in a few minutes.'
+      final lost = failedWith((e) => e.notOnTeam || e.waitingForApproval);
+      icon = lost ? Icons.lock_outline : Icons.error_outline;
+      text = lost
+          ? "${_photos(failed)} couldn't be uploaded: the host has removed this phone from the team. "
+                'Tap to ask again.'
           : "${_photos(failed)} couldn't be uploaded. Tap to try again.";
       alert = true;
-      tap = needsPin || lockedOut ? onFixPin : onRetry;
+      tap = lost ? onAccessLost : onRetry;
     } else if (uploaded > 0) {
       icon = Icons.cloud_done_outlined;
       text = uploaded == 1 ? 'Photo uploaded' : 'All $uploaded photos uploaded';

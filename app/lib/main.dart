@@ -1,51 +1,86 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
-import 'config.dart';
-import 'server_settings.dart';
+import 'screens/access_page.dart';
 import 'screens/capture_page.dart';
 import 'screens/people_page.dart';
 import 'screens/photos_page.dart';
+import 'team_session.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final saved = await ServerSettings.load();
-  final pin = await ServerSettings.loadPin();
-  runApp(
-    FaceGalleryApp(
-      api: GalleryApi(baseUrl: saved ?? apiBaseUrl, pin: pin),
-    ),
-  );
+  final session = TeamSession(GalleryApi());
+  await session.load();
+  runApp(FaceGalleryApp(session: session));
+  // Find the server (office network first), then see whether the host
+  // approved, declined or removed this phone since last time.
+  await session.api.pickServer();
+  await session.refresh();
 }
 
-class FaceGalleryApp extends StatelessWidget {
+class FaceGalleryApp extends StatefulWidget {
   const FaceGalleryApp({
     super.key,
-    required this.api,
+    required this.session,
     this.themeMode = ThemeMode.system,
   });
 
-  final GalleryApi api;
+  final TeamSession session;
   final ThemeMode themeMode;
 
   @override
+  State<FaceGalleryApp> createState() => _FaceGalleryAppState();
+}
+
+class _FaceGalleryAppState extends State<FaceGalleryApp> {
+  final _navigator = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_accessChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_accessChanged);
+    super.dispose();
+  }
+
+  /// When the host removes this phone, close the booth or any open page so
+  /// the access screen shows.
+  void _accessChanged() {
+    if (widget.session.state != AccessState.approved) {
+      _navigator.currentState?.popUntil((route) => route.isFirst);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final session = widget.session;
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'Face Gallery',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      themeMode: themeMode,
-      home: HomePage(api: api),
+      themeMode: widget.themeMode,
+      // Team members see the camera only once the host has approved this phone.
+      home: ListenableBuilder(
+        listenable: session,
+        builder: (context, _) => session.state == AccessState.approved
+            ? HomePage(session: session)
+            : AccessPage(session: session),
+      ),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.api});
+  const HomePage({super.key, required this.session});
 
-  final GalleryApi api;
+  final TeamSession session;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -70,20 +105,22 @@ class _HomePageState extends State<HomePage> {
 
   void _go(int i) => setState(() => _tab = i);
 
+  GalleryApi get _api => widget.session.api;
+
   @override
   Widget build(BuildContext context) {
     // People and Photos are rebuilt when opened, so they show the latest uploads.
     // The Add photo page keeps its state, so the last result stays visible.
     final page = switch (_tab) {
-      1 => PeoplePage(api: widget.api, onAddPhoto: () => _go(0)),
-      2 => PhotosPage(api: widget.api, onAddPhoto: () => _go(0)),
+      1 => PeoplePage(api: _api, onAddPhoto: () => _go(0)),
+      2 => PhotosPage(api: _api, onAddPhoto: () => _go(0)),
       _ => null,
     };
     final body = Stack(
       children: [
         Offstage(
           offstage: _tab != 0,
-          child: CapturePage(api: widget.api),
+          child: CapturePage(session: widget.session),
         ),
         ?page,
       ],

@@ -123,8 +123,8 @@ Start the server with `ADMIN_PIN` set (any text; longer is safer) and uploading,
 renaming, hiding, merging and managing events all need it. Viewing (the gallery, live
 screen, selfie search and downloads) stays open to guests. Ten different wrong PINs from one device
 within five minutes lock that device out for five minutes (an old PIN saved on a phone counts once, so it
-only gets "wrong PIN" answers). In the app, enter the PIN in
-Settings → Server address and PIN. Without `ADMIN_PIN`, anyone on the network can make
+only gets "wrong PIN" answers). The phone app never uses the PIN: team phones get their
+own key when the host approves them (see Team phones). Without `ADMIN_PIN`, anyone on the network can make
 changes, so set one before guests join the network.
 
 ```bash
@@ -162,8 +162,8 @@ gallery also blocks the app's photo lists, and anyone on the network can open th
 ### Events
 
 Each event keeps its own photos and people (the same face at two events is two people).
-New photos go to the current event, and the gallery and live screen show it. In the app,
-Settings → Events: start a new event, switch, rename or delete one, or delete everything.
+New photos go to the current event, and the gallery and live screen show it. Manage
+events on the admin page.
 Data from before events existed moves into an event called "My event".
 
 | Variable | Default | Meaning |
@@ -277,47 +277,60 @@ time. You don't need to set anything up:
 
 ## Run the app
 
+The phone app is for the photo team: it takes and uploads photos, and shows People and
+Photos to look at. Everything else (names, hiding, deleting, events) is on the admin page.
+
 ```bash
 cd app
 flutter pub get
-flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8000   # your computer's LAN address
+flutter run --dart-define=PUBLIC_URL=https://your-gallery-domain
 ```
 
-- Android emulator: use `http://10.0.2.2:8000`.
-- Web gallery: `flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000`,
-  or `flutter build web --dart-define=API_BASE_URL=https://your-server` and host `build/web`.
-- The app allows plain `http` to reach a dev server (Android `usesCleartextTraffic`,
-  iOS local networking). Use `https` for a real deployment.
+- The server's addresses are built in: `LAN_URL` (default `http://192.168.41.226`, the
+  office server) is tried first, with a 2 second wait, and `PUBLIC_URL` (the gallery's
+  https address through Cloudflare) when that doesn't answer. Set both with
+  `--dart-define`. There is no address to type in the app.
+- Development: `--dart-define=API_BASE_URL=http://10.0.2.2:8000` uses one address for
+  everything (`10.0.2.2` is the computer, seen from the Android emulator).
+- The app allows plain `http` for the office address (Android `usesCleartextTraffic`).
 
 Tests: `flutter analyze && flutter test`
 
 ### Phone app
 
 - **Android:** download the APK from the `downloads` branch and open it on the
-  phone (allow installing from your browser or file app when asked). Build it yourself with
-  `flutter build apk --release`. Release builds are signed with the debug key until a
-  release key is set up, which is fine for installing directly but not for the Play Store.
-- **Server address:** on first start the app points at `http://localhost:8000`. Tap the
-  server button on Add photo (or "Change server address" on any connection message),
-  enter the address of the computer running the server, for example
-  `http://192.168.1.10:8000`, and use Check connection. Start the server with
-  `--host 0.0.0.0` so other devices on the network can reach it.
+  phone (allow installing from your browser or file app when asked). Build it with
+  `flutter build apk --release --dart-define=PUBLIC_URL=https://your-gallery-domain`.
+  Release builds are signed with the debug key until a release key is set up, which is
+  fine for installing directly but not for the Play Store.
 - **iOS:** needs a Mac with Xcode. Open `app/ios/Runner.xcworkspace`, choose your team
   under Signing & Capabilities, then `flutter run --release` on a connected iPhone, or
   `flutter build ipa` to distribute through TestFlight (needs an Apple Developer account).
 
+### Team phones
+
+1. Host: on the admin page, Team → set your WhatsApp number (once).
+2. Team member: install the app, type your name and WhatsApp number, tap **Ask the host**.
+   WhatsApp opens with the request written out to the host; send it. The app shows a
+   4-digit code and waits.
+3. Host: the message has a link to the request on the admin page. Check that the code and
+   the number it came from match, then **Approve**. The app moves on by itself.
+4. The phone can now take and upload photos (each photo shows who took it on the admin
+   page). Remove a phone on the admin page at any time: it stops uploading straight away
+   and the app goes back to asking. Settings → Take this phone off the team does the same
+   from the phone.
+
 ### Photo booth
 
-1. Start the server, and put the phone and the server on the same Wi-Fi.
-2. In the app, open Settings (top right of Add photo) and set the server address, and
-   the admin PIN if the server has one. Start a new event there if you like.
-3. Pair the Bluetooth shutter remote with the phone in the phone's Bluetooth settings.
-4. On Add photo, open **Photo booth**. The screen shows the live camera and stays on.
-5. Each press of the remote takes a photo. It uploads in the background while the booth
+1. Make sure the phone is on the team (above) and has Wi-Fi or mobile data.
+2. Pair the Bluetooth shutter remote with the phone in the phone's Bluetooth settings.
+3. On Add photo, open **Photo booth**. The screen shows the live camera and stays on.
+4. Each press of the remote takes a photo. It uploads in the background while the booth
    keeps shooting; the pill at the bottom shows what's uploading. If the server can't be
    reached, photos wait on the phone and upload when it's back.
-6. Guests scan the QR code on screen to open the gallery. The QR button hides it.
-7. Optional: open the live screen (`/live`) on a TV by the booth.
+5. Guests scan the QR code on screen to open the gallery (the public address when one is
+   set on the admin page). The QR button hides it.
+6. Optional: open the live screen (`/live`) on a TV by the booth.
 
 Notes:
 - Remotes act as a keyboard. Volume up (the usual one), volume down, Enter, Space, the
@@ -328,17 +341,7 @@ Notes:
 - The back camera is used by default (better photos). The switch button changes to the
   front camera, so people can see themselves, and the choice is remembered.
 - Leaving the booth asks first, and warns if photos are still uploading.
-- If uploads fail because of the admin PIN, the status pill says so; tap it to enter the
-  PIN without leaving the booth.
-
-### Managing photos in the app
-
-- **Hide a photo:** open it and tap the eye. Hidden photos stay in the app, marked
-  "Hidden", but leave the gallery, live screen and downloads.
-- **Delete:** the bin on a photo, or Delete person on a person's page (all their photos).
-- **Wrong person on a face:** open the photo and hold the face, then choose who it is or
-  "Someone new".
-- **Same person found twice:** on one of them, tap Same person as… and pick the other.
+- If the host removes the phone, the status pill says so; tap it to ask again.
 - Remotes work on Android. iPhones keep volume buttons to themselves, so on iOS only
   remotes that send Enter or Space work; use the on-screen button otherwise.
 
