@@ -98,6 +98,15 @@
           <span>Approve new photos before guests see them</span>
         </label>
       </div>
+      <div class="upload" id="upload-zone">
+        <button type="button" class="button" id="upload-button">Upload photos</button>
+        <input type="file" id="upload-input" accept="image/*" multiple hidden>
+        <p class="muted">Or drop photos here. They go to the event chosen above, and faces are sorted just like booth photos.</p>
+        <div class="upload-progress" id="upload-progress" hidden>
+          <progress id="upload-bar" max="1" value="0"></progress>
+          <span id="upload-text" role="status" aria-live="polite"></span>
+        </div>
+      </div>
       <div class="bulkbar" id="bulkbar" hidden>
         <span id="bulk-count"></span>
         <button type="button" class="button button-small" data-bulk="approve">Approve</button>

@@ -137,8 +137,10 @@ On Windows PowerShell: `$env:ADMIN_PIN="choose-something"` before starting the s
 
 Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. From there:
 
-- **Photos**: hide, show, star or delete photos, one at a time or many at once. Turn on
-  "Approve new photos" and booth photos wait, hidden, until you approve them.
+- **Photos**: upload photos from your computer or phone (pick several, or drag them onto
+  the page; iPhone HEIC photos work too). They go to the event chosen in the list, and faces
+  are sorted just like booth photos. Hide, show, star or delete photos, one at a time or many
+  at once. Turn on "Approve new photos" and new photos wait, hidden, until you approve them.
 - **Gallery access**: close the gallery with a "back soon" message, lock it with a guest
   PIN (typed once per phone), set a time when the link stops working, and turn guest
   downloads on or off.

@@ -571,6 +571,110 @@ $("photo-event").addEventListener("change", () => {
   loadPhotos(true).catch(failed);
 });
 $("photo-more").addEventListener("click", () => loadPhotos(false).catch(failed));
+
+// ---- upload ---------------------------------------------------------------------------------
+// One photo at a time: finding faces is the slow part, and the booth may be uploading too.
+
+let uploading = false;
+
+async function uploadOne(file, eventId) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const headers = state.pin ? { "X-Admin-Pin": state.pin } : {};
+  const res = await fetch(`/photos${eventId ? `?event=${eventId}` : ""}`, {
+    method: "POST",
+    headers,
+    body: form,
+    credentials: "same-origin",
+  });
+  if (res.status === 401) throw new SignedOut(await errorText(res));
+  if (!res.ok) throw new Error(await errorText(res));
+  return res.json();
+}
+
+async function uploadPhotos(files) {
+  files = [...files].filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+  if (!files.length) {
+    toast("Those aren't photos", true);
+    return;
+  }
+  if (uploading) {
+    toast("Wait for the current upload to finish", true);
+    return;
+  }
+  uploading = true;
+  const eventId = state.photoEvent;
+  const bar = $("upload-bar");
+  const text = $("upload-text");
+  $("upload-progress").hidden = false;
+  $("upload-button").disabled = true;
+  bar.max = files.length;
+  bar.value = 0;
+  let added = 0;
+  let waiting = 0;
+  const problems = [];
+  try {
+    for (const [i, file] of files.entries()) {
+      text.textContent = `Uploading ${i + 1} of ${files.length}…`;
+      try {
+        const photo = await uploadOne(file, eventId);
+        added += 1;
+        if (photo.pending) waiting += 1;
+      } catch (err) {
+        if (err instanceof SignedOut) throw err;
+        problems.push(`${file.name}: ${err.message}`);
+      }
+      bar.value = i + 1;
+    }
+  } catch (err) {
+    failed(err);
+  } finally {
+    uploading = false;
+    $("upload-button").disabled = false;
+    $("upload-input").value = "";
+  }
+  text.textContent = `${added} of ${files.length} added`;
+  let message = `${added} photo${added === 1 ? "" : "s"} added`;
+  if (waiting) message += `, ${waiting} waiting for your approval`;
+  if (problems.length) {
+    console.warn(problems);
+    message += `. ${problems.length} couldn't be added: ${problems.slice(0, 2).join("; ")}${problems.length > 2 ? "…" : ""}`;
+  }
+  toast(message, problems.length > 0);
+  setTimeout(() => { if (!uploading) $("upload-progress").hidden = true; }, 4000);
+  loadPhotos(true).catch(failed);
+}
+
+$("upload-button").addEventListener("click", () => $("upload-input").click());
+$("upload-input").addEventListener("change", (e) => uploadPhotos(e.target.files));
+{
+  const zone = $("upload-zone");
+  const panel = zone.closest(".panel");
+  let depth = 0;
+  panel.addEventListener("dragenter", (e) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    depth += 1;
+    zone.classList.add("dragging");
+  });
+  panel.addEventListener("dragleave", () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) zone.classList.remove("dragging");
+  });
+  panel.addEventListener("dragover", (e) => {
+    if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+  });
+  panel.addEventListener("drop", (e) => {
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    depth = 0;
+    zone.classList.remove("dragging");
+    uploadPhotos(e.dataTransfer.files);
+  });
+}
+// Leaving mid-upload would stop it.
+window.addEventListener("beforeunload", (e) => {
+  if (uploading) e.preventDefault();
+});
 $("approval-toggle").addEventListener("change", async (e) => {
   try {
     await saveConfig({ approval_required: e.target.checked });

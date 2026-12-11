@@ -7,3 +7,4 @@ opencv-python-headless>=4.9
 numpy>=1.26
 pillow>=10.3
 segno>=1.6
+pillow-heif>=0.18  # iPhone HEIC photos uploaded from the admin page
