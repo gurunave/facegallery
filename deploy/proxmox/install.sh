@@ -77,6 +77,13 @@ say "Installing Python packages (first run takes a few minutes)"
 [[ -x $APP_DIR/.venv/bin/python ]] || python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install -q --upgrade pip wheel
 "$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/server/requirements.txt"
+# insightface pulls in the desktop opencv-python, whose cv2 needs X11/GL libraries a server
+# doesn't have (libxcb.so.1 errors). Keep only the headless build.
+if "$APP_DIR/.venv/bin/pip" show -q opencv-python >/dev/null 2>&1; then
+  "$APP_DIR/.venv/bin/pip" uninstall -q -y opencv-python
+  "$APP_DIR/.venv/bin/pip" install -q --force-reinstall --no-deps opencv-python-headless
+fi
+"$APP_DIR/.venv/bin/python" -c 'import cv2' || die "OpenCV (cv2) does not load; see the error above."
 
 say "Writing settings to $ENV_FILE"
 if [[ -z ${ADMIN_PIN:-} ]]; then
