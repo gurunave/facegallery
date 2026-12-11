@@ -139,9 +139,13 @@ flutter build apk --release --dart-define=PUBLIC_URL=https://<public gallery add
   somewhere safe (not in git): every later APK must be signed with it, or phones have to
   uninstall again. Check a build with `apksigner verify --print-certs app-release.apk`
   and compare the SHA-256 with the previous APK on the `downloads` branch.
+  1.3.0 key SHA-256: `c5f16affae957c832f9598672bd2a092832bdea835393b75b5ca05640a178149`.
+- **Office network:** the FortiGate inspects SSL, and Java doesn't trust its certificate,
+  so Gradle can't download. Build with `$env:JAVA_TOOL_OPTIONS =
+  '-Djavax.net.ssl.trustStoreType=Windows-ROOT'` (Java uses the Windows certificates).
+  Release lint is off in `app/build.gradle.kts` (its detector crashes with AGP 9.3).
 - **Versioning:** `version: X.Y.Z+N` in `app/pubspec.yaml`; `N` (versionCode) must
-  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4. 1.3.0+5 (team phones)
-  is next. Keep `appVersion` in `app/lib/config.dart` in step.
+  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key). Keep `appVersion` in `app/lib/config.dart` in step.
 - **Publishing:** commit the APK as `face-gallery-<version>.apk` to the `downloads`
   branch and update its README. Phone link:
   `https://github.com/gurunave/facegallery/raw/downloads/face-gallery-<version>.apk`.
