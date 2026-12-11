@@ -72,6 +72,29 @@ To update to the latest code (photos and settings are kept), run on the Proxmox 
 `env ADMIN_PIN=new-pin` before `bash`. `deploy/proxmox/install.sh` also works on its own on
 any Ubuntu 24.04 or Debian 12+ machine or VM.
 
+### Move the data to another server
+
+All data (photos, faces, people, events and admin-page settings) is in `DATA_DIR`.
+`deploy/backup.py` packs it into one file; it needs only Python 3, works on Windows too,
+and can run while the server is running. `deploy/proxmox/restore.sh` puts it on the new
+server, stopping the server while it does and keeping the old data in
+`/var/lib/facegallery/previous-<date>`. The face model and `ADMIN_PIN` aren't in the backup.
+
+From a Windows or other PC to the Proxmox CT:
+
+```bash
+python deploy\backup.py server\data facegallery-backup.tar.gz      # on the old PC
+scp facegallery-backup.tar.gz root@<proxmox-host>:/root/             # copy to the Proxmox host
+pct push <CTID> /root/facegallery-backup.tar.gz /root/facegallery-backup.tar.gz   # on the Proxmox host
+pct exec <CTID> -- bash /opt/facegallery/deploy/proxmox/restore.sh /root/facegallery-backup.tar.gz
+```
+
+From one Linux server or CT straight to another, over SSH (run on the new one):
+
+```bash
+ssh root@<old-server> 'python3 /opt/facegallery/deploy/backup.py /var/lib/facegallery -' | bash /opt/facegallery/deploy/proxmox/restore.sh -
+```
+
 ### Guest gallery
 
 A plain HTML page served by the server, so it loads quickly on any phone with no app
@@ -193,6 +216,35 @@ cd server
 pytest                                         # fast, uses a fake face engine
 RUN_MODEL_TESTS=1 pytest tests/test_model.py   # real InsightFace model
 ```
+
+## Sharing outside the party Wi-Fi
+
+Guests share photos with the WhatsApp button, a copied link, or a QR code. Those links use the
+address the guest opened, so by default they only work on the party Wi-Fi. If the gallery can be
+reached from the internet (for example through a tunnel), paste its https address into
+**Admin → Gallery access → Public gallery address**. Shared links and QR codes then use that
+address, and a shared photo link shows a preview in WhatsApp. An open gallery is needed for the
+preview: a gallery PIN keeps photos private, so the preview is left out.
+
+### Putting the gallery online with your Cloudflare domain
+
+A Cloudflare Tunnel connects the server PC to your domain without opening ports on the office
+router, and Cloudflare provides the https certificate.
+
+1. Start the server on the office PC with an admin PIN. Once the gallery is public, anyone
+   could reach it, so the PIN matters: `ADMIN_PIN=choose-something uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000`
+2. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels → Create a tunnel**
+   (type *Cloudflared*), name it, and run the install command it shows on the server PC. That
+   installs `cloudflared` as a service, so it starts again after a reboot.
+3. Add a **Public hostname**, for example `photos.yourdomain.com`, with service `HTTP` and URL
+   `localhost:8000`.
+4. Open `https://photos.yourdomain.com/admin`, sign in, and put `https://photos.yourdomain.com`
+   in **Gallery access → Public gallery address**.
+5. In the phone app, set the server address to `https://photos.yourdomain.com` so the booth
+   uploads from anywhere. Phones on the office Wi-Fi can keep using the LAN address.
+
+Don't put Cloudflare Access (login) in front of the gallery, or guests will hit a sign-in page.
+Use the gallery PIN or link expiry on the admin page to control who sees the photos instead.
 
 ## Run the app
 
