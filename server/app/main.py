@@ -282,6 +282,7 @@ class TeamAccessOut(BaseModel):
     code: str = Field(description="Short code the team member sends the admin, to match the request")
     whatsapp_url: str | None = Field(None, description="Opens WhatsApp with the request written out")
     token: str | None = Field(None, description="The phone's secret key: only in the reply to the request")
+    gallery_url: str = Field(description="The gallery's address for guests (the public one when set), for the booth's QR code")
 
 
 class TeamDeviceOut(BaseModel):
@@ -470,6 +471,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             code=device["code"],
             whatsapp_url=whatsapp_link(request, device),
             token=token,
+            gallery_url=(config().public_url or str(request.base_url)).rstrip("/") + "/",
         )
 
     recent_requests: dict[str, list[float]] = defaultdict(list)

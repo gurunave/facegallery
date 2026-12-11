@@ -133,3 +133,11 @@ def test_admin_pin_still_uploads(server, engine):
     engine.register(RED, [identity(1)])
     r = upload(server, PIN)
     assert r.status_code == 201 and r.json()["device_id"] is None
+
+
+def test_access_tells_the_phone_the_gallery_address(client):
+    r = client.post("/team/requests", json={"name": "Priya", "phone": "+91 98450 12345"})
+    assert r.json()["gallery_url"] == "http://testserver/"
+    client.put("/admin/settings", json={"public_url": "https://photos.example.com"}, headers=PIN)
+    me = client.get("/team/me", headers={"X-Device-Token": r.json()["token"]})
+    assert me.json()["gallery_url"] == "https://photos.example.com/"
