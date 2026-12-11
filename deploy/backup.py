@@ -33,10 +33,11 @@ def find_data_dir() -> Path:
 
 
 def main() -> None:
-    data_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else find_data_dir()
+    args = [a for a in sys.argv[1:] if a != "--allow-empty"]
+    data_dir = Path(args[0]) if args else find_data_dir()
     if not (data_dir / DB).is_file():
         sys.exit(f"No {DB} in {data_dir}")
-    out = sys.argv[2] if len(sys.argv) > 2 else f"facegallery-backup-{datetime.now():%Y%m%d-%H%M}.tar.gz"
+    out = args[1] if len(args) > 1 else f"facegallery-backup-{datetime.now():%Y%m%d-%H%M}.tar.gz"
     log = sys.stderr
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -44,6 +45,10 @@ def main() -> None:
         src = sqlite3.connect(f"file:{data_dir / DB}?mode=ro", uri=True, timeout=30)
         dst = sqlite3.connect(snapshot)
         src.backup(dst)
+        photos = dst.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+        if photos == 0 and "--allow-empty" not in sys.argv:
+            sys.exit(f"{data_dir} has no photos in its database, so it's probably not the folder the server uses.\n"
+                     "Look for the facegallery.db that sits next to a full photos folder (or add --allow-empty).")
         dst.close()
         src.close()
 
@@ -52,10 +57,10 @@ def main() -> None:
         with tarfile.open(fileobj=fileobj, mode="w|gz") as tar:
             tar.add(snapshot, arcname=f"facegallery-data/{DB}")
             for root, dirs, files in os.walk(data_dir):
-                dirs[:] = sorted(d for d in dirs if not d.startswith("."))  # skip .insightface (model) etc.
+                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not d.startswith("previous-"))  # skip .insightface (model) etc.
                 rel_root = Path(root).relative_to(data_dir)
                 for name in sorted(files):
-                    if rel_root == Path(".") and (name in SKIP or name.startswith(".")):
+                    if rel_root == Path(".") and (name in SKIP or name.startswith(".") or name.endswith(".py")):
                         continue
                     path = Path(root) / name
                     tar.add(path, arcname=(Path("facegallery-data") / rel_root / name).as_posix(), recursive=False)
@@ -65,7 +70,7 @@ def main() -> None:
         if out != "-":
             fileobj.close()
     where = "stdout" if out == "-" else f"{out} ({Path(out).stat().st_size / 1e6:.1f} MB)"
-    print(f"Backed up the database and {count} files from {data_dir} to {where}", file=log)
+    print(f"Backed up {photos} photos (database and {count} files) from {data_dir} to {where}", file=log)
 
 
 if __name__ == "__main__":
