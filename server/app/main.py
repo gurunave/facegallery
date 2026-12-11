@@ -6,6 +6,7 @@ Run from the server/ folder:
 import hashlib
 import hmac
 import io
+import logging
 import os
 import re
 import tempfile
@@ -20,7 +21,7 @@ from urllib.parse import parse_qs, urlencode
 
 import numpy as np
 import segno
-from fastapi import Body, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import BackgroundTasks, Body, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -34,9 +35,14 @@ from .faces import FaceEngine, InsightFaceEngine
 from .grouping import match_faces, normalise
 from .store import Store
 
+logger = logging.getLogger(__name__)
+
 THUMB_SIZE = 256
 PREVIEW_SIZE = 720
 SCREEN_SIZE = 1920  # the live screen's copy: sharp on a TV, a fraction of the full file
+VIEW_SIZE = 1280  # the gallery's photo viewer on a phone: about a third of the full file
+# Copies of a photo: name prefix on disk and longest side.
+PREVIEW_SIDES = {"grid": ("photo", PREVIEW_SIZE), "view": ("view", VIEW_SIZE), "screen": ("screen", SCREEN_SIZE)}
 FAVOURITES_LIMIT = 200
 COUNTDOWN_MAX = 10
 ZIP_LIMIT = 1000
@@ -134,6 +140,7 @@ class PhotoOut(BaseModel):
     event_id: int
     url: str
     preview_url: str
+    view_url: str
     width: int
     height: int
     created_at: str
@@ -307,6 +314,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             event_id=row["event_id"],
             url=f"/photos/{row['id']}/image?v={v}",
             preview_url=f"/photos/{row['id']}/preview?v={v}",
+            view_url=f"/photos/{row['id']}/preview?size=view&v={v}",
             width=row["width"],
             height=row["height"],
             created_at=row["created_at"],
@@ -460,8 +468,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     def remove_photo_files(photo_id: int, filename: str) -> None:
         (store.photo_dir / filename).unlink(missing_ok=True)
-        (store.thumb_dir / f"photo-{photo_id}.jpg").unlink(missing_ok=True)
-        (store.thumb_dir / f"screen-{photo_id}.jpg").unlink(missing_ok=True)
+        for prefix, _ in PREVIEW_SIDES.values():
+            for ext in ("jpg", "webp"):
+                (store.thumb_dir / f"{prefix}-{photo_id}.{ext}").unlink(missing_ok=True)
         for face_thumb in store.thumb_dir.glob(f"face-*-{file_version(filename)}.jpg"):
             face_thumb.unlink(missing_ok=True)
 
@@ -727,7 +736,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     # ---- photos --------------------------------------------------------------
     @app.post("/photos", response_model=PhotoOut, status_code=201)
-    def upload_photo(request: Request, file: UploadFile = File(...), event: int | None = None):
+    def upload_photo(
+        request: Request, background: BackgroundTasks, file: UploadFile = File(...), event: int | None = None
+    ):
         guard.require(request)
         event_id = event_or_active(event)
         img = read_image(file)
@@ -754,6 +765,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                 store.db.rollback()
                 (store.photo_dir / filename).unlink(missing_ok=True)
                 raise
+        background.add_task(make_copies, photo_id, filename, img)
         return photo_out(store.get_photo(photo_id))
 
     @app.get("/photos", response_model=list[PhotoOut])
@@ -863,25 +875,84 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             raise HTTPException(404, "Photo not found")
         return Response(status_code=204)
 
+    def save_image(img: Image.Image, path: Path, fmt: str, **options) -> None:
+        # Write then rename, so a parallel request never serves a half-written file.
+        tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        img.save(tmp, fmt, **options)
+        tmp.replace(path)
+
+    def make_preview(photo_id: int, filename: str, size: str, webp: bool, source: Image.Image | None = None) -> Path:
+        """The smaller copy of a photo, made once and kept on disk."""
+        prefix, side = PREVIEW_SIDES[size]
+        path = store.thumb_dir / f"{prefix}-{photo_id}.{'webp' if webp else 'jpg'}"
+        if not path.exists():
+            if source is None:
+                with Image.open(store.photo_dir / filename) as img:
+                    copy = img.convert("RGB")
+            else:
+                copy = source.convert("RGB")
+            copy.thumbnail((side, side))
+            if webp:
+                save_image(copy, path, "WEBP", quality=80, method=4)
+            else:
+                save_image(copy, path, "JPEG", quality=82)
+        return path
+
+    def make_face_thumb(face, filename: str, source: Image.Image | None = None) -> Path:
+        """A square crop around a face, made once and kept on disk."""
+        # The photo's tag is in the name: face ids can be reused after a delete.
+        path = store.thumb_dir / f"face-{face['id']}-{file_version(filename)}.jpg"
+        if path.exists():
+            return path
+        img = source if source is not None else Image.open(store.photo_dir / filename)
+        try:
+            # Square crop around the face with some margin.
+            cx, cy = (face["x1"] + face["x2"]) / 2, (face["y1"] + face["y2"]) / 2
+            half = max(face["x2"] - face["x1"], face["y2"] - face["y1"]) * 0.8
+            # Clamp to the photo: detected boxes can reach past its edges.
+            x1 = int(min(max(0, cx - half), img.width - 1))
+            y1 = int(min(max(0, cy - half), img.height - 1))
+            x2 = int(max(min(img.width, cx + half), x1 + 1))
+            y2 = int(max(min(img.height, cy + half), y1 + 1))
+            crop = img.crop((x1, y1, x2, y2)).convert("RGB")
+            crop.thumbnail((THUMB_SIZE, THUMB_SIZE))
+            save_image(crop, path, "JPEG", quality=85)
+        finally:
+            if source is None:
+                img.close()
+        return path
+
+    def make_copies(photo_id: int, filename: str, img: Image.Image) -> None:
+        """Right after an upload: make the copies guests' phones and the live screen ask for,
+        so the first person to look doesn't wait for them."""
+        try:
+            for size in ("grid", "view", "screen"):
+                make_preview(photo_id, filename, size, webp=True, source=img)
+            for face in store.faces_for_photo(photo_id):
+                make_face_thumb(face, filename, source=img)
+        except Exception:  # they are made on demand anyway
+            logger.exception("Couldn't make the copies of photo %s", photo_id)
+
     @app.get("/photos/{photo_id}/preview")
     def photo_preview(
-        request: Request, photo_id: int, size: Literal["grid", "screen"] = "grid", v: str | None = None
+        request: Request,
+        photo_id: int,
+        size: Literal["grid", "view", "screen"] = "grid",
+        v: str | None = None,
     ):
-        """A small copy for the gallery grid, so guests' phones don't load full photos.
+        """A smaller copy of the photo, so phones don't load full photos.
 
-        size=screen is a bigger copy for the live screen: sharp on a TV, quick over venue Wi-Fi.
+        size=grid (720 px) for grids, size=view (1280 px) for the photo viewer, size=screen
+        (1920 px) for the live screen. Browsers that accept WebP get WebP (about a third smaller).
         """
         row = visible_photo(request, photo_id)
-        prefix, side = ("screen", SCREEN_SIZE) if size == "screen" else ("photo", PREVIEW_SIZE)
-        path = store.thumb_dir / f"{prefix}-{photo_id}.jpg"
-        if not path.exists():
-            with Image.open(store.photo_dir / row["filename"]) as img:
-                img = img.convert("RGB")
-                img.thumbnail((side, side))
-                tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-                img.save(tmp, "JPEG", quality=82)
-                tmp.replace(path)
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, row["filename"])})
+        webp = "image/webp" in request.headers.get("accept", "")
+        path = make_preview(photo_id, row["filename"], size, webp)
+        return FileResponse(
+            path,
+            media_type="image/webp" if webp else "image/jpeg",
+            headers={"Cache-Control": image_cache(v, row["filename"]), "Vary": "Accept"},
+        )
 
     # ---- faces ---------------------------------------------------------------
     @app.get("/faces/{face_id}/thumb")
@@ -890,24 +961,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         face = store.get_face(face_id)
         if face is None or (face["hidden"] and not admin_viewer(request)):
             raise HTTPException(404, "Face not found")
-        # The photo's tag is in the name: face ids can be reused after a delete.
-        path = store.thumb_dir / f"face-{face_id}-{file_version(face['filename'])}.jpg"
-        if not path.exists():
-            with Image.open(store.photo_dir / face["filename"]) as img:
-                # Square crop around the face with some margin.
-                cx, cy = (face["x1"] + face["x2"]) / 2, (face["y1"] + face["y2"]) / 2
-                half = max(face["x2"] - face["x1"], face["y2"] - face["y1"]) * 0.8
-                # Clamp to the photo: detected boxes can reach past its edges.
-                x1 = int(min(max(0, cx - half), img.width - 1))
-                y1 = int(min(max(0, cy - half), img.height - 1))
-                x2 = int(max(min(img.width, cx + half), x1 + 1))
-                y2 = int(max(min(img.height, cy + half), y1 + 1))
-                crop = img.crop((x1, y1, x2, y2))
-                crop.thumbnail((THUMB_SIZE, THUMB_SIZE))
-                # Write then rename, so a parallel request never serves a half-written file.
-                tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-                crop.save(tmp, "JPEG", quality=85)
-                tmp.replace(path)
+        path = make_face_thumb(face, face["filename"])
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, face["filename"])})
 
     @app.patch("/faces/{face_id}", response_model=PhotoOut)

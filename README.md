@@ -192,7 +192,7 @@ Data from before events existed moves into an event called "My event".
 | `GET` | `/photos` | Photos, newest first (`limit`, `offset`, `status=starred`; `pending` or `hidden` 🔒). Repeat `person=` to get only photos with all those people. The total is in the `X-Total-Count` header |
 | `GET` | `/photos.zip` | The same photos (with `person=`) as one zip file |
 | `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image (`?download=true` to save it as a file) |
-| `GET` | `/photos/{id}/preview` | A copy at most 720 px, for grids (`size=screen` for a TV-sized copy). Use the `preview_url` the photo lists give: its `?v=` tag lets browsers keep the image |
+| `GET` | `/photos/{id}/preview` | A smaller copy: 720 px for grids, `size=view` 1280 px for the photo viewer, `size=screen` 1920 px for a TV. WebP for browsers that accept it, else JPEG. Use the `preview_url` and `view_url` the photo lists give: their `?v=` tag lets browsers keep the image |
 | `PATCH` 🔒 | `/photos/{id}` | Hide from guests or show (approve) again: `{"hidden": true}`; star: `{"starred": true}` |
 | `DELETE` 🔒 | `/photos/{id}` | Delete a photo; people left with no photos are removed |
 | `POST` | `/search` | Who is in this selfie (multipart `file`)? `{"person_id": 3, "faces_found": 1}`; nothing is stored |
@@ -258,6 +258,9 @@ time. You don't need to set anything up:
   gallery and hidden photos still apply to everyone.
 - Scripts and styles get a new tag when the server is updated, so phones and Cloudflare pick
   up the new version on the next visit, with no need to clear any cache.
+- Photos are sent as small as they can be: grids get a 720 px copy and the photo viewer a
+  1280 px one (the full photo is only sent for **Save**), as WebP on phones that support it.
+  These copies are made right after each upload, so nobody waits for them.
 - Don't add a Cloudflare cache rule that caches everything: it would serve photos to people
   without the gallery PIN.
 
