@@ -1,5 +1,6 @@
 // Live screen: shows each new photo as soon as it arrives, and in between
-// cycles through the latest ones, one at a time or as a wall of photos.
+// cycles through the latest ones: one at a time, as a wall, as prints on a pile,
+// two side by side, with a filmstrip, or with a person in the spotlight now and then.
 // Hidden photos never show (the server leaves them out).
 "use strict";
 
@@ -8,10 +9,12 @@ const POLL_MS = 4000;
 const PULSE_MS = 1000; // the booth's countdown and the photo counter
 let SHOW_MS = 7000; // each photo in the rotation (set from the admin page)
 const FRESH_MS = 10000; // a photo just taken stays up longer
-const SINGLES_PER_WALL = 5; // "mixed": a wall of photos after this many single ones
+const SINGLES_PER_WALL = 5; // "mixed" and "spotlight": a wall or a person after this many single ones
 const WALL_MIN_MS = 14000;
 const SWAP_MS = 2600; // one tile of the wall changes this often
 const MOSAIC_MIN = 4; // fewer photos than this, and the wall waits
+const PILE_MAX = 7; // prints kept on the pile
+const SPOT_PHOTOS = 3; // photos next to the person in the spotlight
 
 const $ = (id) => document.getElementById(id);
 const imgs = [$("shot-a"), $("shot-b")];
@@ -21,6 +24,12 @@ const namesEl = $("names");
 const counterEl = $("counter");
 const eventEl = $("event");
 const mosaicEl = $("mosaic");
+const pileEl = $("pile");
+const pairEl = $("pair");
+const stripEl = $("strip");
+const stripTrack = $("strip-track");
+const spotEl = $("spot");
+const SCENES = { wall: mosaicEl, pile: pileEl, pair: pairEl, spot: spotEl };
 const thanksEl = $("thanks");
 $("url").textContent = location.host;
 const waitingTitle = $("waiting-title");
@@ -111,14 +120,15 @@ let live = {
 };
 
 let recent = []; // newest first
-let persons = new Map(); // id -> name, for the caption
+let persons = new Map(); // id -> named person ({ name, cover_url, photo_count }), for captions and the spotlight
 let newestSeen = 0;
 let fresh = []; // just-arrived photo ids, oldest first
 let current = null;
 let front = 0;
 let index = -1;
 let timer = null;
-let mode = "none"; // what's on screen: none, single or wall
+let mode = "none"; // what's on screen: none, single, wall, pile, pair or spot
+let shown = []; // the photo ids on screen (single, pair, spot)
 let singlesSinceWall = 0;
 let failures = 0;
 let lastLayout = null;
@@ -196,9 +206,9 @@ async function poll() {
     const [event, photos, people] = await Promise.all([
       getJson("/event"),
       getJson(`/photos?limit=${RECENT}${filter}`),
-      live.names ? getJson("/persons") : Promise.resolve(null),
+      live.names || live.layout === "spotlight" ? getJson("/persons") : Promise.resolve(null),
     ]);
-    if (people) persons = new Map(people.filter((p) => p.name).map((p) => [p.id, p.name]));
+    if (people) persons = new Map(people.filter((p) => p.name).map((p) => [p.id, p]));
     eventEl.textContent = event.name === "My event" ? "Face Gallery" : event.name;
     document.title = `${eventEl.textContent} · Live`;
     const firstLoad = newestSeen === 0 && !recent.length;
@@ -214,19 +224,20 @@ async function poll() {
     waitingTitle.textContent = live.starred_only ? "Starred photos appear here" : WAITING_TEXT;
     const layoutChanged = lastLayout !== null && lastLayout !== live.layout;
     lastLayout = live.layout;
+    const gone = (id) => !recent.some((p) => p.id === id);
+    if (live.layout === "filmstrip") updateStrip();
     if (!recent.length) {
       hideAll();
-    } else if (
-      fresh.length ||
-      layoutChanged ||
-      mode === "none" ||
-      (mode === "single" && !recent.some((p) => p.id === current))
-    ) {
+    } else if (fresh.length || layoutChanged || mode === "none" || shown.some(gone)) {
       advance(); // something new, the layout changed, or what's showing was deleted or hidden
     } else if (mode === "wall") {
       refreshWall();
+    } else if (mode === "pile") {
+      for (const print of [...pileEl.children]) if (gone(Number(print.dataset.id))) print.remove();
     } else if (mode === "single") {
-      showNames(current, namesEl.dataset.fresh === "1");
+      showNames([current], namesEl.dataset.fresh === "1");
+    } else if (mode === "pair") {
+      showNames(shown, false);
     }
   } catch (err) {
     console.error(err);
@@ -237,11 +248,23 @@ async function poll() {
 function hideAll() {
   clearTimeout(timer);
   current = null;
-  mode = "none";
-  for (const img of imgs) img.classList.remove("on");
-  hideWall();
+  setScene("none");
   tag.hidden = true;
   namesEl.hidden = true;
+}
+
+// Shows one layout and hides the others. The side decorations make way for the wide ones.
+function setScene(next) {
+  mode = next;
+  if (next !== "single") for (const img of imgs) img.classList.remove("on");
+  if (next !== "wall") { clearInterval(swapTimer); swapTimer = null; }
+  if (next !== "pile") pileEl.replaceChildren();
+  if (next !== "single" && next !== "pair" && next !== "spot") shown = [];
+  for (const [name, el] of Object.entries(SCENES)) el.classList.toggle("on", name === next);
+  const strip = next === "single" && live.layout === "filmstrip";
+  stripEl.classList.toggle("on", strip);
+  document.body.classList.toggle("filmstrip", strip);
+  document.body.classList.toggle("walling", ["wall", "pair", "spot"].includes(next) || strip);
 }
 
 function wallWanted() {
@@ -253,10 +276,12 @@ function wallWanted() {
 function advance() {
   clearTimeout(timer);
   if (!recent.length) return;
+  const layout = live.layout;
   if (fresh.length) {
     const id = fresh.shift();
     index = 0;
-    showSingle(id, true);
+    if (layout === "polaroid") showPrint(id, true);
+    else showSingle(id, true);
     timer = setTimeout(advance, FRESH_MS);
     return;
   }
@@ -264,12 +289,27 @@ function advance() {
     singlesSinceWall = 0;
     showWall();
     // "mosaic" keeps the wall up until a new photo arrives; "mixed" goes back to single photos.
-    if (live.layout === "mixed") timer = setTimeout(advance, Math.max(WALL_MIN_MS, SHOW_MS * 2));
+    if (layout === "mixed") timer = setTimeout(advance, Math.max(WALL_MIN_MS, SHOW_MS * 2));
     return;
   }
+  if (layout === "spotlight" && singlesSinceWall >= SINGLES_PER_WALL) {
+    singlesSinceWall = 0;
+    if (showSpot()) {
+      timer = setTimeout(advance, Math.max(WALL_MIN_MS, SHOW_MS * 2));
+      return;
+    }
+  }
   index = (index + 1) % recent.length;
-  singlesSinceWall++;
-  showSingle(recent[index].id, false);
+  if (layout === "pair" && recent.length >= 2) {
+    const second = (index + 1) % recent.length;
+    showPair(recent[index].id, recent[second].id);
+    index = second;
+  } else if (layout === "polaroid") {
+    showPrint(recent[index].id, false);
+  } else {
+    singlesSinceWall++;
+    showSingle(recent[index].id, false);
+  }
   timer = setTimeout(advance, SHOW_MS);
 }
 
@@ -284,8 +324,9 @@ function previewUrl(id, size) {
 
 function showSingle(id, isFresh) {
   current = id;
-  mode = "single";
-  hideWall();
+  shown = [id];
+  setScene("single");
+  updateStrip();
   const next = imgs[1 - front];
   next.onload = () => {
     if (current !== id || mode !== "single") return;
@@ -297,22 +338,29 @@ function showSingle(id, isFresh) {
     imgs[front].classList.remove("on");
     front = 1 - front;
     tag.hidden = !isFresh;
-    showNames(id, isFresh);
+    showNames([id], isFresh);
   };
   next.alt = isFresh ? "Photo just taken" : "Photo from the booth";
   next.src = previewUrl(id, "screen");
 }
 
-function showNames(id, isFresh) {
-  namesEl.dataset.fresh = isFresh ? "1" : "0";
-  const photo = recent.find((p) => p.id === id);
+// The names of the people in these photos, when the admin page shows names.
+function namesIn(ids) {
   const names = [];
-  if (live.names && photo) {
-    for (const face of photo.faces) {
-      const name = persons.get(face.person_id);
+  if (!live.names) return names;
+  for (const id of ids) {
+    const photo = recent.find((p) => p.id === id);
+    for (const face of photo?.faces || []) {
+      const name = persons.get(face.person_id)?.name;
       if (name && !names.includes(name)) names.push(name);
     }
   }
+  return names;
+}
+
+function showNames(ids, isFresh) {
+  namesEl.dataset.fresh = isFresh ? "1" : "0";
+  const names = namesIn(ids);
   namesEl.hidden = names.length === 0;
   namesEl.textContent = names.length ? joinNames(names) : "";
 }
@@ -333,9 +381,8 @@ function cellCount() {
 }
 
 function showWall() {
-  mode = "wall";
+  setScene("wall");
   current = null;
-  for (const img of imgs) img.classList.remove("on");
   tag.hidden = true;
   namesEl.hidden = true;
   const count = Math.min(cellCount(), recent.length);
@@ -350,20 +397,11 @@ function showWall() {
   }
   mosaicEl.replaceChildren(...cells);
   wallNext = count % recent.length;
-  mosaicEl.classList.add("on");
-  document.body.classList.add("walling");
   clearInterval(swapTimer);
   swapTimer = setInterval(swapOne, SWAP_MS);
 }
 
-function hideWall() {
-  clearInterval(swapTimer);
-  swapTimer = null;
-  mosaicEl.classList.remove("on");
-  document.body.classList.remove("walling");
-}
-
-function placeInCell(cell, id, delay = 0) {
+function placeInCell(cell, id, delay = 0, size = undefined) {
   const img = new Image();
   img.alt = "";
   img.decoding = "async";
@@ -376,7 +414,7 @@ function placeInCell(cell, id, delay = 0) {
     }, delay);
   };
   cell.append(img);
-  img.src = previewUrl(id);
+  img.src = previewUrl(id, size);
 }
 
 function swapOne() {
@@ -406,6 +444,111 @@ function refreshWall() {
       if (spare) placeInCell(cell, spare.id);
     }
   }
+}
+
+// ---- prints dropping onto a pile ------------------------------------------------------
+
+function showPrint(id, isFresh) {
+  current = id;
+  if (mode !== "pile") setScene("pile");
+  tag.hidden = !isFresh;
+  namesEl.hidden = true; // the names go on the print instead
+  const img = new Image();
+  img.alt = "";
+  img.decoding = "async";
+  img.onload = () => {
+    if (mode !== "pile" || current !== id) return;
+    const spread = (n) => ((Math.random() * 2 - 1) * n).toFixed(1);
+    const print = document.createElement("figure");
+    print.className = "print";
+    print.dataset.id = String(id);
+    // A photo just taken lands near the middle; the others land a little to either side.
+    print.style.setProperty("--x", `${isFresh ? spread(2) : spread(16)}vw`);
+    print.style.setProperty("--y", `${spread(isFresh ? 1 : 2)}vh`);
+    print.style.setProperty("--r", `${spread(isFresh ? 3 : 8)}deg`);
+    const caption = document.createElement("figcaption");
+    const names = namesIn([id]);
+    caption.textContent = names.length ? joinNames(names) : isFresh ? "Just taken" : "";
+    print.append(img, caption);
+    for (const old of pileEl.children) old.classList.add("under");
+    pileEl.append(print);
+    while (pileEl.children.length > PILE_MAX) pileEl.firstElementChild.remove();
+  };
+  img.src = previewUrl(id, "screen");
+}
+
+// ---- two photos side by side -----------------------------------------------------------
+
+function showPair(a, b) {
+  current = null;
+  shown = [a, b];
+  setScene("pair");
+  tag.hidden = true;
+  const halves = [...pairEl.children];
+  placeInCell(halves[0], a, 0, "screen");
+  placeInCell(halves[1], b, 250, "screen");
+  showNames(shown, false);
+}
+
+// ---- filmstrip: the latest photos along the bottom ---------------------------------
+
+function updateStrip() {
+  if (live.layout !== "filmstrip") return;
+  const ids = recent.map((p) => p.id);
+  if (stripTrack.dataset.ids !== ids.join(",")) {
+    stripTrack.dataset.ids = ids.join(",");
+    stripTrack.replaceChildren(...ids.map((id) => {
+      const img = new Image();
+      img.alt = "";
+      img.decoding = "async";
+      img.dataset.id = String(id);
+      img.src = previewUrl(id);
+      return img;
+    }));
+  }
+  let now = null;
+  for (const img of stripTrack.children) {
+    const on = Number(img.dataset.id) === current;
+    img.classList.toggle("now", on);
+    if (on) now = img;
+  }
+  if (now) {
+    const offset = stripEl.clientWidth / 2 - (now.offsetLeft + now.offsetWidth / 2);
+    stripTrack.style.transform = `translateX(${offset}px)`;
+  }
+}
+
+// ---- a person in the spotlight, with a few of their photos ------------------------------
+
+let spotNext = 0;
+
+function showSpot() {
+  const people = [];
+  for (const [id, person] of persons) {
+    const photos = recent.filter((p) => p.faces.some((f) => f.person_id === id)).map((p) => p.id);
+    if (photos.length >= 2) people.push({ person, photos });
+  }
+  if (!people.length) return false;
+  const { person, photos } = people[spotNext++ % people.length];
+  current = null;
+  shown = photos.slice(0, SPOT_PHOTOS);
+  setScene("spot");
+  tag.hidden = true;
+  namesEl.hidden = true;
+  $("spot-face").src = person.cover_url;
+  $("spot-name").textContent = person.name;
+  const count = person.photo_count;
+  $("spot-count").textContent = `In ${count} ${count === 1 ? "photo" : "photos"}. Scan the code to find yours.`;
+  const box = $("spot-photos");
+  box.style.setProperty("--n", String(shown.length));
+  box.replaceChildren(...shown.map((id, i) => {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    placeInCell(cell, id, 400 + i * 250);
+    return cell;
+  }));
+  restartAnimation($("spot-face"));
+  return true;
 }
 
 // ---- the booth's countdown, and the photo counter -----------------------------------
@@ -661,7 +804,7 @@ let resizeTimer = null;
 window.addEventListener("resize", () => {
   hangLights();
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (mode === "wall") showWall(); }, 400);
+  resizeTimer = setTimeout(() => { if (mode === "wall") showWall(); else updateStrip(); }, 400);
 });
 
 hangLights();

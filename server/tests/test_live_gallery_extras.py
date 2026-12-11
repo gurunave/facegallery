@@ -59,6 +59,26 @@ def test_christmas_tv_themes_are_saved_and_offered_everywhere(pinned):
         assert pinned.get("/live/config").json()["theme"] == theme
 
 
+def test_live_layouts_are_saved_and_offered_on_the_admin_page(pinned):
+    import re
+    import typing
+    from pathlib import Path
+
+    from app.main import AdminConfig
+
+    static = Path(__file__).parent.parent / "app" / "static"
+    allowed = set(typing.get_args(AdminConfig.model_fields["live_layout"].annotation))
+    admin = (static / "admin.html").read_text()
+    in_admin = set(re.findall(r'<option value="([a-z]+)"', admin.split('name="live_layout"')[1].split("</select>")[0]))
+    assert {"polaroid", "pair", "filmstrip", "spotlight"} <= allowed
+    assert allowed == in_admin
+    live_js = (static / "live.js").read_text()
+    for layout in ["polaroid", "pair", "filmstrip", "spotlight"]:
+        assert f'"{layout}"' in live_js
+        configure(pinned, live_layout=layout)
+        assert pinned.get("/live/config").json()["layout"] == layout
+
+
 def test_unknown_looks_are_refused(pinned):
     for key, value in [("live_theme", "disco"), ("live_layout", "grid"), ("gallery_theme", "neon"), ("gallery_layout", "list")]:
         assert pinned.put("/admin/settings", json={key: value}, headers=PIN).status_code == 422
