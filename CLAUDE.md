@@ -37,7 +37,7 @@ working notes for developing and maintaining it.
 | `app/` | Flutter app (Android, iOS, web). `lib/booth/` photo booth mode (camera, Bluetooth shutter, upload queue), `lib/screens/` gallery/people/settings, `lib/api.dart` HTTP client, `lib/theme.dart` colours and type |
 | `deploy/proxmox/create-ct.sh` | Run on a Proxmox host: creates a Debian 13 CT and runs `install.sh` in it |
 | `deploy/proxmox/install.sh` | Install or update the server as a systemd service on Debian/Ubuntu |
-| `deploy/backup.py`, `deploy/proxmox/restore.sh`, `deploy/proxmox/diagnose.sh` | Move data between servers (on PR 15's branch until it merges) |
+| `deploy/backup.py`, `deploy/proxmox/restore.sh`, `deploy/proxmox/diagnose.sh` | Move data between servers, and check a restored server |
 
 ### Server notes
 
@@ -133,7 +133,7 @@ flutter build apk --release     # build/app/outputs/flutter-apk/app-release.apk
   Check a build with `apksigner verify --print-certs app-release.apk` and compare the
   SHA-256 with the 1.2.1 APK on the `downloads` branch.
 - **Versioning:** `version: X.Y.Z+N` in `app/pubspec.yaml`; `N` (versionCode) must
-  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4.
+  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4 (`main` is at 1.2.1+4).
 - **Publishing:** commit the APK as `face-gallery-<version>.apk` to the `downloads`
   branch and update its README. Phone link:
   `https://github.com/gurunave/facegallery/raw/downloads/face-gallery-<version>.apk`.
@@ -174,14 +174,13 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/gurunave/facegallery/mai
 (settings like `CT_CORES`, `CT_RAM`, `CT_IP`, `FG_PORT`, `CF_TUNNEL_TOKEN` go in front;
 see the top of the script).
 
-**Move data between servers** (scripts on PR 15's branch `claude/project-thread-10pl7v`
-until it merges; afterwards use `main` in the URLs):
+**Move data between servers:**
 
 1. Old server: `python backup.py <DATA_DIR> facegallery-backup.tar.gz` (SQLite online
    backup, safe while running, refuses a folder with no photos), then
    `python -m http.server 8001` to serve it.
 2. Proxmox host:
-   `pct exec 103 -- bash -c "curl -fo /root/fg.tar.gz http://<old-ip>:8001/facegallery-backup.tar.gz && curl -fsSL https://raw.githubusercontent.com/gurunave/facegallery/<branch>/deploy/proxmox/restore.sh | bash -s /root/fg.tar.gz"`
+   `pct exec 103 -- bash -c "curl -fo /root/fg.tar.gz http://<old-ip>:8001/facegallery-backup.tar.gz && curl -fsSL https://raw.githubusercontent.com/gurunave/facegallery/main/deploy/proxmox/restore.sh | bash -s /root/fg.tar.gz"`
    (stops the service, keeps current data in `/var/lib/facegallery/previous-<date>`,
    unpacks, fixes ownership, restarts).
 3. If photos don't show: run `deploy/proxmox/diagnose.sh` in the CT (read-only report:
@@ -194,11 +193,9 @@ until it merges; afterwards use `main` in the URLs):
 
 ## Open work (as of 2026-12-11)
 
-| PR | Branch | State | Notes |
-| --- | --- | --- | --- |
-| #8 App version 1.2.1 | `claude/project-thread-ahi3ma` | open | Bumps `pubspec.yaml` to `1.2.1+4` to match the published APK. Merge it (or fold into the next bump) |
-| #13 Gallery: photo links, public address, send my photos, name a friend, QR, alerts, slideshow | `claude/project-thread-hm7wk3` | open, mergeable | Server/static only. Adds `public_url` admin setting (set it to the Cloudflare Tunnel https address), OG tags for `/?photo=ID`, QR with `person=`. Tests in `tests/test_sharing.py` |
-| #15 Backup and restore scripts | `claude/project-thread-10pl7v` | open | `deploy/backup.py`, `restore.sh`, `diagnose.sh`. Used successfully for the 192.168.40.234 → CT 103 move; merge it |
+All earlier PRs are merged into `main` (#8 version 1.2.1, #13 gallery sharing features,
+#15 backup/restore/diagnose scripts). If CT 103 hasn't been updated since, run the
+update command above to load them.
 
 Pending:
 
@@ -206,7 +203,7 @@ Pending:
   banner (the booth app tells the server when it starts a countdown, from PR 10) and
   anything else changed in `app/` since 1.2.1. Build with the 1.2.1 key (above), bump to
   `1.2.2+5`, publish to `downloads`.
-- After #13 merges and the server is updated, set Admin → Gallery access → Public gallery
+- Once the server runs the latest `main`, set Admin → Gallery access → Public gallery
   address to the tunnel's https URL so WhatsApp links and QR codes work off the Wi‑Fi.
 - Ideas from README "Next steps": per-user sign-in; object storage and a vector DB
   (pgvector) once photo counts grow; scheduled backups of `/var/lib/facegallery`.
