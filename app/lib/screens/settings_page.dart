@@ -46,7 +46,8 @@ class SettingsPage extends StatelessWidget {
     final api = session.api;
     final onOffice = api.baseUrl == api.servers.first && api.servers.length > 1;
     final gallery = session.guestGalleryUrl;
-    final live = '${gallery.endsWith('/') ? gallery.substring(0, gallery.length - 1) : gallery}/live';
+    final live =
+        '${gallery.endsWith('/') ? gallery.substring(0, gallery.length - 1) : gallery}/live';
     return Scaffold(
       appBar: AppBar(),
       body: ListView(
@@ -80,7 +81,9 @@ class SettingsPage extends StatelessWidget {
                       ListTile(
                         leading: const Icon(Icons.wifi_outlined),
                         title: Text(
-                          onOffice ? 'Connected over the office network' : 'Connected over the internet',
+                          onOffice
+                              ? 'Connected over the office network'
+                              : 'Connected over the internet',
                         ),
                         subtitle: Text(api.baseUrl),
                       ),
@@ -90,7 +93,9 @@ class SettingsPage extends StatelessWidget {
                           'Take this phone off the team',
                           style: TextStyle(color: p.alert),
                         ),
-                        subtitle: const Text('To hand the phone to someone else, or ask again.'),
+                        subtitle: const Text(
+                          'To hand the phone to someone else, or ask again.',
+                        ),
                         onTap: () => _leave(context),
                       ),
                     ],
@@ -116,7 +121,8 @@ class SettingsPage extends StatelessWidget {
                   Text(
                     'Face Gallery $appVersion',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: p.lichen),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: p.lichen),
                   ),
                 ],
               ),

@@ -46,7 +46,9 @@ class TeamServer {
           return json(access(token: 'secret'), 201);
         case 'GET /team/me':
           if (status == 'removed') {
-            return json({'detail': "This phone isn't on the team any more."}, 401);
+            return json({
+              'detail': "This phone isn't on the team any more.",
+            }, 401);
           }
           return json(access());
         case 'GET /persons' || 'GET /photos':
@@ -82,7 +84,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Please type your name'), findsOneWidget);
 
-      await tester.enterText(find.widgetWithText(TextFormField, 'Your name'), 'Priya');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Your name'),
+        'Priya',
+      );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Your WhatsApp number'),
         '+91 98450 12345',
@@ -92,7 +97,10 @@ void main() {
 
       expect(find.text('Waiting for the host'), findsOneWidget);
       expect(find.text('4821'), findsOneWidget);
-      expect(find.text('Send on WhatsApp'), findsNothing); // host has no number set
+      expect(
+        find.text('Send on WhatsApp'),
+        findsNothing,
+      ); // host has no number set
       expect(session.api.deviceToken, 'secret');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('team_token'), 'secret');
@@ -107,12 +115,17 @@ void main() {
       expect(find.text('Take photo'), findsOneWidget);
       expect(prefs.getBool('team_approved'), isTrue);
       expect(
-        server.log.where((r) => r.url.path == '/team/me').last.headers['X-Device-Token'],
+        server.log
+            .where((r) => r.url.path == '/team/me')
+            .last
+            .headers['X-Device-Token'],
         'secret',
       );
     });
 
-    testWidgets('offers WhatsApp once the host has set a number', (tester) async {
+    testWidgets('offers WhatsApp once the host has set a number', (
+      tester,
+    ) async {
       final server = TeamServer()..whatsapp = 'https://wa.me/91?text=hi';
       SharedPreferences.setMockInitialValues({
         'team_token': 'secret',
@@ -123,29 +136,37 @@ void main() {
       await startApp(tester, server.api());
       expect(find.text('Waiting for the host'), findsOneWidget);
       expect(find.text('Send on WhatsApp'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox()); // stop the waiting page's timer
+      await tester.pumpWidget(
+        const SizedBox(),
+      ); // stop the waiting page's timer
     });
 
-    testWidgets('an approved phone opens straight into the camera, even offline', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({
-        'team_token': 'secret',
-        'team_name': 'Priya',
-        'team_approved': true,
-        'admin_pin': '2468', // from an older version: forgotten
-      });
-      final api = GalleryApi(
-        servers: ['http://server.test'],
-        client: MockClient((_) async => throw http.ClientException('offline')),
-      );
-      final session = await startApp(tester, api);
-      expect(find.text('Take photo'), findsOneWidget);
-      await session.refresh(); // no network: stays approved
-      await tester.pumpAndSettle();
-      expect(find.text('Take photo'), findsOneWidget);
-      expect((await SharedPreferences.getInstance()).getString('admin_pin'), isNull);
-    });
+    testWidgets(
+      'an approved phone opens straight into the camera, even offline',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'team_token': 'secret',
+          'team_name': 'Priya',
+          'team_approved': true,
+          'admin_pin': '2468', // from an older version: forgotten
+        });
+        final api = GalleryApi(
+          servers: ['http://server.test'],
+          client: MockClient(
+            (_) async => throw http.ClientException('offline'),
+          ),
+        );
+        final session = await startApp(tester, api);
+        expect(find.text('Take photo'), findsOneWidget);
+        await session.refresh(); // no network: stays approved
+        await tester.pumpAndSettle();
+        expect(find.text('Take photo'), findsOneWidget);
+        expect(
+          (await SharedPreferences.getInstance()).getString('admin_pin'),
+          isNull,
+        );
+      },
+    );
 
     testWidgets('a removed phone goes back to asking, even from the booth', (
       tester,
@@ -157,9 +178,9 @@ void main() {
       });
       final server = TeamServer()..status = 'removed';
       final session = await startApp(tester, server.api());
-      Navigator.of(tester.element(find.text('Take photo'))).push(
-        MaterialPageRoute<void>(builder: (_) => const Text('Some page')),
-      );
+      Navigator.of(
+        tester.element(find.text('Take photo')),
+      ).push(MaterialPageRoute<void>(builder: (_) => const Text('Some page')));
       await tester.pumpAndSettle();
       expect(find.text('Some page'), findsOneWidget);
 
@@ -167,7 +188,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Some page'), findsNothing);
       expect(find.text('Join the photo team'), findsOneWidget);
-      expect((await SharedPreferences.getInstance()).getString('team_token'), isNull);
+      expect(
+        (await SharedPreferences.getInstance()).getString('team_token'),
+        isNull,
+      );
     });
   });
 
@@ -177,12 +201,18 @@ void main() {
     ) async {
       final session = approvedSession(TeamServer().api())
         ..galleryUrl = 'https://photos.test/';
-      await tester.pumpWidget(MaterialApp(home: SettingsPage(session: session)));
+      await tester.pumpWidget(
+        MaterialApp(home: SettingsPage(session: session)),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Priya'), findsOneWidget);
       expect(find.textContaining('https://photos.test/live'), findsOneWidget);
       // Nothing for the host: no events, PIN or deleting.
-      for (final text in ['Events', 'Server address and PIN', 'Delete everything']) {
+      for (final text in [
+        'Events',
+        'Server address and PIN',
+        'Delete everything',
+      ]) {
         expect(find.text(text), findsNothing);
       }
 
@@ -201,7 +231,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: BoothPage(
-            session: approvedSession(GalleryApi(servers: ['http://server.test'])),
+            session: approvedSession(
+              GalleryApi(servers: ['http://server.test']),
+            ),
             camera: camera,
             keepAwake: false,
             uploadShot: (_) async {},
@@ -245,8 +277,9 @@ void main() {
     testWidgets('the QR code points guests at the gallery address', (
       tester,
     ) async {
-      final session = approvedSession(GalleryApi(servers: ['http://192.168.41.226']))
-        ..galleryUrl = 'https://photos.test/';
+      final session = approvedSession(
+        GalleryApi(servers: ['http://192.168.41.226']),
+      )..galleryUrl = 'https://photos.test/';
       await tester.pumpWidget(
         MaterialApp(
           home: BoothPage(
@@ -259,7 +292,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.bySemanticsLabel('Scan to see your photos at https://photos.test/'),
+        find.bySemanticsLabel(
+          'Scan to see your photos at https://photos.test/',
+        ),
         findsOneWidget,
       );
     });

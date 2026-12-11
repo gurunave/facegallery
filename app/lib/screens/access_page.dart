@@ -67,8 +67,7 @@ class _AskState extends State<_Ask> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _error =
-              "Can't reach the photo server. Check the phone's internet connection, then try again.",
+          () => _error = "Can't reach the photo server. Check the phone's internet connection, then try again.",
         );
       }
     }
@@ -86,8 +85,7 @@ class _AskState extends State<_Ask> {
         children: [
           const PageHeader(
             title: 'Join the photo team',
-            subtitle:
-                'Tell the host who you are. Once they say yes, this phone can take photos for the gallery.',
+            subtitle: 'Tell the host who you are. Once they say yes, this phone can take photos for the gallery.',
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -104,9 +102,8 @@ class _AskState extends State<_Ask> {
                     labelText: 'Your name',
                     counterText: '',
                   ),
-                  validator: (v) => (v ?? '').trim().isEmpty
-                      ? 'Please type your name'
-                      : null,
+                  validator: (v) =>
+                      (v ?? '').trim().isEmpty ? 'Please type your name' : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -263,7 +260,8 @@ class _WaitingState extends State<_Waiting> with WidgetsBindingObserver {
                         style: t.labelMedium?.copyWith(color: p.lichen),
                       ),
                       Semantics(
-                        label: 'Your code: ${(s.code ?? '').split('').join(' ')}',
+                        label:
+                            'Your code: ${(s.code ?? '').split('').join(' ')}',
                         excludeSemantics: true,
                         child: Text(
                           s.code ?? '',

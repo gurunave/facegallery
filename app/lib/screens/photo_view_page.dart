@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../models.dart';
-import '../theme.dart';
 import '../widgets/face_photo.dart';
 import '../widgets/net_image.dart';
 import '../widgets/pebble.dart';
@@ -54,112 +53,110 @@ class _PhotoViewPageState extends State<PhotoViewPage> {
     final photo = _photo;
     final t = Theme.of(context).textTheme;
     return Scaffold(
+      backgroundColor: _backdrop,
+      appBar: AppBar(
         backgroundColor: _backdrop,
-        appBar: AppBar(
-          backgroundColor: _backdrop,
-          foregroundColor: _onBackdrop,
-          iconTheme: const IconThemeData(color: _onBackdrop),
-        ),
-        body: Column(
-          children: [
-            Expanded(
-              child: InteractiveViewer(
-                maxScale: 5,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Hero(
-                    tag: 'photo-${photo.id}',
-                    child: FacePhoto(
-                      image: NetImage(
-                        widget.api.url(photo.url),
-                        fit: BoxFit.fill,
-                      ),
-                      width: photo.width,
-                      height: photo.height,
-                      faces: _highlight == null
-                          ? const []
-                          : photo.faces
-                                .where((f) => f.id == _highlight)
-                                .toList(),
-                      highlightFaceId: _highlight,
+        foregroundColor: _onBackdrop,
+        iconTheme: const IconThemeData(color: _onBackdrop),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: InteractiveViewer(
+              maxScale: 5,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Hero(
+                  tag: 'photo-${photo.id}',
+                  child: FacePhoto(
+                    image: NetImage(
+                      widget.api.url(photo.url),
+                      fit: BoxFit.fill,
                     ),
+                    width: photo.width,
+                    height: photo.height,
+                    faces: _highlight == null
+                        ? const []
+                        : photo.faces.where((f) => f.id == _highlight).toList(),
+                    highlightFaceId: _highlight,
                   ),
                 ),
               ),
             ),
-            if (photo.faces.isNotEmpty)
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'In this photo',
-                        style: t.titleMedium?.copyWith(color: _onBackdrop),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 108,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: photo.faces.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 14),
-                          itemBuilder: (context, i) {
-                            final f = photo.faces[i];
-                            final person = _people[f.personId];
-                            final name =
-                                person?.displayName ?? 'Person ${f.personId}';
-                            return MouseRegion(
-                              onEnter: (_) => setState(() => _highlight = f.id),
-                              onExit: (_) => setState(() => _highlight = null),
-                              child: GestureDetector(
-                                onTapDown: (_) =>
-                                    setState(() => _highlight = f.id),
-                                onTapCancel: () =>
-                                    setState(() => _highlight = null),
-                                onTap: () => _openPerson(f.personId),
-                                child: Semantics(
-                                  button: true,
-                                  label: 'Open $name',
-                                  child: SizedBox(
-                                    width: 72,
-                                    child: Column(
-                                      children: [
-                                        Pebble(
-                                          size: 64,
-                                          selected: _highlight == f.id,
-                                          child: NetImage(
-                                            widget.api.url(f.thumbUrl),
-                                          ),
+          ),
+          if (photo.faces.isNotEmpty)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'In this photo',
+                      style: t.titleMedium?.copyWith(color: _onBackdrop),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 108,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: photo.faces.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 14),
+                        itemBuilder: (context, i) {
+                          final f = photo.faces[i];
+                          final person = _people[f.personId];
+                          final name =
+                              person?.displayName ?? 'Person ${f.personId}';
+                          return MouseRegion(
+                            onEnter: (_) => setState(() => _highlight = f.id),
+                            onExit: (_) => setState(() => _highlight = null),
+                            child: GestureDetector(
+                              onTapDown: (_) =>
+                                  setState(() => _highlight = f.id),
+                              onTapCancel: () =>
+                                  setState(() => _highlight = null),
+                              onTap: () => _openPerson(f.personId),
+                              child: Semantics(
+                                button: true,
+                                label: 'Open $name',
+                                child: SizedBox(
+                                  width: 72,
+                                  child: Column(
+                                    children: [
+                                      Pebble(
+                                        size: 64,
+                                        selected: _highlight == f.id,
+                                        child: NetImage(
+                                          widget.api.url(f.thumbUrl),
                                         ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          name,
-                                          style: t.labelMedium?.copyWith(
-                                            color: person?.name == null
-                                                ? _onBackdropSoft
-                                                : _onBackdrop,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        name,
+                                        style: t.labelMedium?.copyWith(
+                                          color: person?.name == null
+                                              ? _onBackdropSoft
+                                              : _onBackdrop,
                                         ),
-                                      ],
-                                    ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                            );
-                          },
-                        ),
+                            ),
+                          );
+                        },
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
+      ),
     );
   }
 }

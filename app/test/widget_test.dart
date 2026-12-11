@@ -8,7 +8,9 @@ void main() {
   testWidgets('starts on Add photo with camera and gallery buttons', (
     tester,
   ) async {
-    await tester.pumpWidget(FaceGalleryApp(session: approvedSession(fakeApi())));
+    await tester.pumpWidget(
+      FaceGalleryApp(session: approvedSession(fakeApi())),
+    );
     expect(find.text('Take photo'), findsOneWidget);
     expect(find.text('Choose photo'), findsOneWidget);
   });
@@ -44,7 +46,9 @@ void main() {
   testWidgets('Photos tab shows an empty state that leads to Add photo', (
     tester,
   ) async {
-    await tester.pumpWidget(FaceGalleryApp(session: approvedSession(fakeApi())));
+    await tester.pumpWidget(
+      FaceGalleryApp(session: approvedSession(fakeApi())),
+    );
     await tester.tap(find.text('Photos'));
     await tester.pumpAndSettle();
     expect(find.text('No photos yet'), findsOneWidget);
@@ -57,7 +61,9 @@ void main() {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(FaceGalleryApp(session: approvedSession(fakeApi())));
+    await tester.pumpWidget(
+      FaceGalleryApp(session: approvedSession(fakeApi())),
+    );
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
   });
@@ -76,7 +82,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Asha'));
     await tester.pumpAndSettle();
-    for (final label in ['Change name', 'Add a name', 'Delete person', 'Same person as…']) {
+    for (final label in [
+      'Change name',
+      'Add a name',
+      'Delete person',
+      'Same person as…',
+    ]) {
       expect(find.text(label), findsNothing);
     }
 

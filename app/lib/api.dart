@@ -132,12 +132,11 @@ class GalleryApi {
 
   Future<Photo> uploadPhoto(List<int> bytes, String filename) =>
       _reaching(() async {
-        final request =
-            http.MultipartRequest('POST', Uri.parse(url('/photos')))
-              ..headers.addAll(_headers())
-              ..files.add(
-                http.MultipartFile.fromBytes('file', bytes, filename: filename),
-              );
+        final request = http.MultipartRequest('POST', Uri.parse(url('/photos')))
+          ..headers.addAll(_headers())
+          ..files.add(
+            http.MultipartFile.fromBytes('file', bytes, filename: filename),
+          );
         final response = await http.Response.fromStream(
           await _client.send(request).timeout(const Duration(seconds: 60)),
         );
@@ -147,7 +146,8 @@ class GalleryApi {
   // ---- photos and people (what guests see) -------------------------------------
 
   Future<List<Photo>> photos({int limit = 100, int offset = 0}) async {
-    final data = await _send('GET', '/photos?limit=$limit&offset=$offset') as List;
+    final data =
+        await _send('GET', '/photos?limit=$limit&offset=$offset') as List;
     return [for (final p in data) Photo.fromJson(p as Map<String, dynamic>)];
   }
 

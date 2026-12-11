@@ -69,23 +69,33 @@ void main() {
     expect(serverImageHeaders, isEmpty);
   });
 
-  test('uses the internet address when the office one does not answer', () async {
-    final hosts = <String>[];
-    final api = GalleryApi(
-      servers: ['http://office.test', 'https://public.test'],
-      client: MockClient((r) async {
-        hosts.add(r.url.host);
-        if (r.url.host == 'office.test') {
-          throw http.ClientException('No route to host');
-        }
-        if (r.url.path == '/health') return http.Response('{"status":"ok"}', 200);
-        return http.Response('[]', 200);
-      }),
-    );
-    expect(await api.persons(), isEmpty);
-    expect(api.baseUrl, 'https://public.test');
-    expect(hosts, ['office.test', 'office.test', 'public.test', 'public.test']);
-  });
+  test(
+    'uses the internet address when the office one does not answer',
+    () async {
+      final hosts = <String>[];
+      final api = GalleryApi(
+        servers: ['http://office.test', 'https://public.test'],
+        client: MockClient((r) async {
+          hosts.add(r.url.host);
+          if (r.url.host == 'office.test') {
+            throw http.ClientException('No route to host');
+          }
+          if (r.url.path == '/health') {
+            return http.Response('{"status":"ok"}', 200);
+          }
+          return http.Response('[]', 200);
+        }),
+      );
+      expect(await api.persons(), isEmpty);
+      expect(api.baseUrl, 'https://public.test');
+      expect(hosts, [
+        'office.test',
+        'office.test',
+        'public.test',
+        'public.test',
+      ]);
+    },
+  );
 
   test('stays on the office address while it answers', () async {
     final api = GalleryApi(
@@ -101,7 +111,10 @@ void main() {
       servers: ['http://server.test'],
       client: MockClient((r) async {
         expect(r.url.path, '/team/requests');
-        expect(jsonDecode(r.body), {'name': 'Priya', 'phone': '+91 98450 12345'});
+        expect(jsonDecode(r.body), {
+          'name': 'Priya',
+          'phone': '+91 98450 12345',
+        });
         return http.Response(
           jsonEncode({
             'id': 3,

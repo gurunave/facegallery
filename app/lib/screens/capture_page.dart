@@ -67,9 +67,7 @@ class _CapturePageState extends State<CapturePage> {
     });
     try {
       final photo = await _api.uploadPhoto(bytes, name);
-      final people = photo.faces.isEmpty
-          ? <Person>[]
-          : await _api.persons();
+      final people = photo.faces.isEmpty ? <Person>[] : await _api.persons();
       if (!mounted) return;
       setState(() {
         _result = photo;
@@ -84,8 +82,7 @@ class _CapturePageState extends State<CapturePage> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _error =
-              "The photo wasn't uploaded: the server didn't answer. Check the phone's internet connection, then try again.",
+          () => _error = "The photo wasn't uploaded: the server didn't answer. Check the phone's internet connection, then try again.",
         );
       }
     } finally {
@@ -169,7 +166,8 @@ class _CapturePageState extends State<CapturePage> {
                         ? null
                         : () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => BoothPage(session: widget.session),
+                              builder: (_) =>
+                                  BoothPage(session: widget.session),
                             ),
                           ),
                   ),
