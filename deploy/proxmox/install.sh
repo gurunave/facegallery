@@ -117,6 +117,9 @@ WorkingDirectory=$APP_DIR/server
 # --proxy-headers: behind Cloudflare Tunnel (cloudflared on this machine) the guest's real
 # address is used for the PIN lockout instead of 127.0.0.1 for everyone.
 ExecStart=$APP_DIR/.venv/bin/uvicorn app.main:create_app --factory --host 0.0.0.0 --port $FG_PORT --proxy-headers --forwarded-allow-ips 127.0.0.1
+# Lets the service listen on ports below 1024 (e.g. FG_PORT=80) without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
