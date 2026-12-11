@@ -397,6 +397,7 @@ class Store:
             SELECT p.id, p.name, p.event_id, p.created_at,
                    COUNT(f.id) AS face_count,
                    COUNT(DISTINCT f.photo_id) AS photo_count,
+                   MAX(f.photo_id) AS latest_photo_id,
                    (SELECT f2.id FROM faces f2 JOIN photos ph2 ON ph2.id = f2.photo_id
                     WHERE f2.person_id = p.id {visible2}
                     ORDER BY f2.score DESC, f2.id LIMIT 1) AS cover_face_id,

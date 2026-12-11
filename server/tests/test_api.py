@@ -28,6 +28,10 @@ def test_photos_of_same_person_are_grouped(client, engine):
     detail = client.get(f"/persons/{alice_id}").json()
     assert {p["id"] for p in detail["photos"]} == {p1["id"], p2["id"]}
 
+    # the admin page sorts by when each person was last seen
+    assert persons[alice_id]["latest_photo_id"] == p2["id"]
+    assert persons[bob_id]["latest_photo_id"] == p3["id"]
+
 
 def test_photo_without_faces_is_kept(client):
     r = upload(client, WHITE)

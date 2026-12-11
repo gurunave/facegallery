@@ -958,6 +958,25 @@ function personLabel(p) {
   return p.name || `Person ${p.id}`;
 }
 
+// How the People tab is sorted; kept on this computer.
+const PEOPLE_SORTS = {
+  most: (a, b) => b.photo_count - a.photo_count,
+  fewest: (a, b) => a.photo_count - b.photo_count,
+  newest: (a, b) => b.latest_photo_id - a.latest_photo_id,
+  unnamed: (a, b) => Boolean(a.name) - Boolean(b.name) || b.photo_count - a.photo_count,
+  // named people A–Z, then the ones without a name
+  name: (a, b) =>
+    Boolean(b.name) - Boolean(a.name) ||
+    (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base", numeric: true }) ||
+    b.photo_count - a.photo_count,
+};
+const peopleSort = $("people-sort");
+peopleSort.value = PEOPLE_SORTS[localStorage.getItem("fg:admin:people-sort")] ? localStorage.getItem("fg:admin:people-sort") : "most";
+peopleSort.addEventListener("change", () => {
+  localStorage.setItem("fg:admin:people-sort", peopleSort.value);
+  renderPeople();
+});
+
 function renderPeople() {
   const grid = $("people-grid");
   if (!state.people.length) {
@@ -966,7 +985,9 @@ function renderPeople() {
     li.textContent = "No people in this event yet.";
     grid.replaceChildren(li);
   } else {
-    grid.replaceChildren(...state.people.map(personCard));
+    const compare = PEOPLE_SORTS[peopleSort.value] || PEOPLE_SORTS.most;
+    const sorted = [...state.people].sort((a, b) => compare(a, b) || a.id - b.id);
+    grid.replaceChildren(...sorted.map(personCard));
   }
   renderMerge();
 }
