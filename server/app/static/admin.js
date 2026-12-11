@@ -20,6 +20,8 @@ const state = {
   people: [],
   selectedPeople: [],
   peopleEvent: null,
+  team: null, // id -> team phone, for "by <name>" on photos
+  highlightDevice: null,
 };
 
 // ---- talking to the server -------------------------------------------------
@@ -137,7 +139,12 @@ async function enter() {
   $("signin").hidden = true;
   $("app").hidden = false;
   await Promise.all([loadConfig(), loadEvents()]);
-  showTab(location.hash.slice(1) || "overview");
+  // A WhatsApp request links to #team-<id>: open the Team tab with that request picked out.
+  const hash = location.hash.slice(1);
+  const asked = hash.match(/^team-(\d+)$/);
+  if (asked) state.highlightDevice = Number(asked[1]);
+  showTab(asked ? "team" : hash || "overview");
+  api("/admin/stats").then(({ body: s }) => renderTeamCount(s.team_requests)).catch(() => {});
 }
 
 // ---- tabs ----------------------------------------------------------------------
@@ -145,6 +152,7 @@ async function enter() {
 const loaders = {
   overview: loadOverview,
   photos: () => loadPhotos(true),
+  team: loadTeam,
   access: fillAccess,
   live: fillLive,
   events: renderEvents,
@@ -203,6 +211,7 @@ function when(iso) {
 async function loadOverview() {
   const [{ body: stats }] = await Promise.all([api("/admin/stats"), loadConfig()]);
   renderPendingCount(stats.pending);
+  renderTeamCount(stats.team_requests);
   const tiles = [
     ["Photos", stats.photos],
     ["Waiting for approval", stats.pending, stats.pending > 0],
@@ -254,6 +263,12 @@ async function loadOverview() {
       return [dt, dd];
     }),
   );
+}
+
+function renderTeamCount(n) {
+  const el = $("team-count");
+  el.hidden = !n;
+  el.textContent = n;
 }
 
 function renderPendingCount(n) {
@@ -415,6 +430,7 @@ async function loadPhotos(reset) {
   const params = new URLSearchParams({ limit: PAGE, offset: state.photos.length, include_hidden: "true" });
   if (state.photoEvent) params.set("event", state.photoEvent);
   if (state.photoStatus) params.set("status", state.photoStatus);
+  if (!state.team) await loadTeamNames();
   const { body, res } = await api(`/photos?${params}`);
   state.photoTotal = Number(res.headers.get("X-Total-Count") || 0);
   state.photos.push(...body);
@@ -469,6 +485,15 @@ function photoTile(photo) {
   else if (photo.hidden) badges.append(badge("Hidden", ""));
   if (photo.starred) badges.append(badge("★", "star"));
   pic.append(a, pick, badges);
+  // Who took it, for photos from team phones.
+  const by = photo.device_id && state.team?.get(photo.device_id);
+  let byLine = null;
+  if (by) {
+    byLine = document.createElement("p");
+    byLine.className = "photo-by";
+    byLine.textContent = `by ${by.name}`;
+    byLine.title = by.phone;
+  }
 
   const actions = document.createElement("div");
   actions.className = "photo-actions";
@@ -485,7 +510,7 @@ function photoTile(photo) {
       dropPhotos([photo.id]);
     }),
   );
-  li.append(pic, actions);
+  li.append(pic, ...(byLine ? [byLine] : []), actions);
   return li;
 }
 
@@ -571,6 +596,99 @@ $("photo-event").addEventListener("change", () => {
   loadPhotos(true).catch(failed);
 });
 $("photo-more").addEventListener("click", () => loadPhotos(false).catch(failed));
+
+// ---- team phones -----------------------------------------------------------------------------
+
+async function loadTeamNames() {
+  try {
+    const team = (await api("/admin/team")).body;
+    state.team = new Map(team.map((d) => [d.id, d]));
+    return team;
+  } catch (err) {
+    if (err instanceof SignedOut) throw err;
+    state.team = new Map();
+    return [];
+  }
+}
+
+async function loadTeam() {
+  await loadConfig();
+  $("team-form").elements.whatsapp_number.value = state.config.whatsapp_number || "";
+  const team = await loadTeamNames();
+  renderTeamCount(team.filter((d) => d.status === "waiting").length);
+  $("team-empty").hidden = team.length > 0;
+  $("team-list").replaceChildren(...team.map(teamRow));
+  if (state.highlightDevice) {
+    const row = $("team-list").querySelector(`[data-device="${state.highlightDevice}"]`);
+    if (row) {
+      row.classList.add("highlight");
+      row.scrollIntoView({ block: "center" });
+    } else {
+      toast("That request isn't here any more: it was declined or removed.", true);
+    }
+    state.highlightDevice = null;
+  }
+}
+
+function teamRow(d) {
+  const li = document.createElement("li");
+  li.className = "row team-row";
+  li.dataset.device = d.id;
+  li.classList.toggle("waiting", d.status === "waiting");
+
+  const main = document.createElement("div");
+  main.className = "row-main";
+  const name = document.createElement("strong");
+  name.textContent = d.name;
+  const contact = document.createElement("p");
+  contact.className = "row-meta";
+  const code = document.createElement("span");
+  code.className = "team-code";
+  code.textContent = d.code;
+  contact.append(`${d.phone} · code `, code);
+  const meta = document.createElement("p");
+  meta.className = "row-meta";
+  meta.textContent = d.status === "waiting"
+    ? `Asked ${when(d.created_at)}. Waiting for you.`
+    : `${d.photo_count} photo${d.photo_count === 1 ? "" : "s"} · last upload ${d.last_seen ? when(d.last_seen) : "none yet"}`;
+  main.append(name, contact, meta);
+
+  const pill = document.createElement("span");
+  pill.className = "pill";
+  pill.textContent = d.status === "waiting" ? "Waiting" : "Approved";
+  const chat = link("WhatsApp", `https://wa.me/${d.phone.replace(/\D/g, "")}`);
+  chat.className = "text-button";
+
+  const actions = d.status === "waiting"
+    ? [
+        button("Approve", "button button-small", async () => {
+          await api(`/admin/team/${d.id}/approve`, { method: "POST" });
+          toast(`${d.name} can upload photos now`);
+          await loadTeam();
+        }),
+        button("Decline", "text-button", async () => {
+          if (!(await confirmAction(`Decline ${d.name}?`, "Their request and phone number are deleted. They can ask again.", "Decline"))) return;
+          await api(`/admin/team/${d.id}`, { method: "DELETE" });
+          await loadTeam();
+        }),
+      ]
+    : [
+        button("Remove", "text-button", async () => {
+          if (!(await confirmAction(`Remove ${d.name}'s phone?`, "It stops uploading straight away and their details are deleted. Their photos stay.", "Remove"))) return;
+          await api(`/admin/team/${d.id}`, { method: "DELETE" });
+          toast(`Removed ${d.name}`);
+          await loadTeam();
+        }),
+      ];
+  li.append(main, pill, chat, ...actions);
+  return li;
+}
+
+$("team-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { await saveConfig({ whatsapp_number: e.target.elements.whatsapp_number.value }, e.target); } catch (err) { failed(err); }
+  $("team-form").elements.whatsapp_number.value = state.config.whatsapp_number || "";
+});
 
 // ---- upload ---------------------------------------------------------------------------------
 // One photo at a time: finding faces is the slow part, and the booth may be uploading too.

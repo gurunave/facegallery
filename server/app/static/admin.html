@@ -36,6 +36,7 @@
       <nav class="tabs" aria-label="Sections" id="tabs">
         <button type="button" data-tab="overview" aria-current="page">Overview</button>
         <button type="button" data-tab="photos">Photos <span class="count" id="pending-count" hidden></span></button>
+        <button type="button" data-tab="team">Team <span class="count" id="team-count" hidden></span></button>
         <button type="button" data-tab="access">Gallery access</button>
         <button type="button" data-tab="live">Live screen</button>
         <button type="button" data-tab="events">Events</button>
@@ -286,6 +287,32 @@
         <button class="button" type="submit">Create and make active</button>
       </form>
       <ul class="rows" id="event-list"></ul>
+    </section>
+
+    <!-- team -->
+    <section class="panel" data-panel="team" hidden>
+      <div class="card">
+        <h2>Team phones</h2>
+        <p class="muted">Team members ask for access in the Face Gallery app, and it sends you a WhatsApp
+          message with their name and a 4-digit code. Approve a request only when the code and the number
+          it came from match the ones here. Approved phones can take and upload photos, nothing else.
+          Removing a phone stops it straight away and deletes its owner's details.</p>
+        <ul class="rows team-list" id="team-list"></ul>
+        <p class="muted" id="team-empty" hidden>No requests yet.</p>
+      </div>
+      <form class="card form" id="team-form">
+        <h2>Your WhatsApp number</h2>
+        <label class="field">
+          <span>WhatsApp number</span>
+          <input type="tel" name="whatsapp_number" maxlength="24" autocomplete="off" placeholder="+91 98450 12345">
+          <small>With the country code. The app opens WhatsApp with each request written out to this number.
+            Until it's set, team members see their code and have to send it to you some other way.</small>
+        </label>
+        <div class="form-actions">
+          <button class="button" type="submit">Save</button>
+          <span class="saved" aria-live="polite"></span>
+        </div>
+      </form>
     </section>
 
     <!-- people -->

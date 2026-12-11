@@ -217,6 +217,13 @@ textarea { resize: vertical; }
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
 }
 .row.active { border-color: var(--eucalyptus); }
+/* ---- team ---- */
+.team-list { margin-top: 14px; }
+.team-row.waiting { border-color: var(--gold); }
+.team-row.highlight { box-shadow: 0 0 0 3px var(--gold); }
+.team-row .row-meta { margin: 0; }
+.team-code { font: 700 15px/1 var(--sans); letter-spacing: 0.12em; }
+.photo-by { margin: 0; padding: 6px 10px 0; font-size: 12px; color: var(--lichen); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-main { flex: 1; min-width: 220px; display: grid; gap: 4px; }
 .row-main input { font-weight: 600; max-width: 360px; }
 .row-meta { color: var(--lichen); font-size: 13px; }
