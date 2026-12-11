@@ -33,6 +33,43 @@ The face model (~280 MB) is downloaded to `~/.insightface` on the first upload.
 Gallery for guests: http://localhost:8000/ (from other devices, use the computer's LAN
 address, for example `http://192.168.1.10:8000/`). API docs: http://localhost:8000/docs
 
+### Run it on Proxmox
+
+`deploy/proxmox/create-ct.sh` makes an Ubuntu 24.04 container (CT) on a Proxmox host and
+runs the server in it as a service that starts with the CT. In the Proxmox web UI open
+your node's **Shell** and run:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/gurunave/facegallery/main/deploy/proxmox/create-ct.sh)"
+```
+
+It asks for the admin PIN and, optionally, a Cloudflare Tunnel token (the long text after
+`cloudflared service install` on the tunnel's setup page; pasting that whole command works
+too). Then it creates the CT, installs everything, downloads the face model and prints the
+gallery address, the PIN and the CT's root password. It takes 5 to 10 minutes.
+
+With a tunnel token, point the tunnel's public hostname at service `HTTP`, URL
+`localhost:8000`. The server runs with `--proxy-headers`, so the PIN lockout sees each
+guest's own address rather than the tunnel's.
+
+The CT gets 4 cores, 4 GB RAM and a 32 GB disk on `local-lvm` (or the first storage that
+holds containers) with DHCP on `vmbr0`. Change any of it by putting settings in front of
+the command, for example
+`CT_CORES=6 CT_RAM=8192 CT_DISK=64 CT_IP=192.168.1.50/24 CT_GW=192.168.1.1 bash -c "$(curl ...)"`.
+All settings are listed at the top of the script.
+
+| Inside the CT | |
+| --- | --- |
+| `/opt/facegallery` | The code and its Python environment |
+| `/var/lib/facegallery` | Photos, database and face model (`DATA_DIR`) |
+| `/etc/facegallery/facegallery.env` | `ADMIN_PIN` and other settings |
+| `systemctl status facegallery`, `journalctl -u facegallery -f` | Service status and logs |
+
+To update to the latest code (photos and settings are kept), run on the Proxmox host
+`pct exec <CTID> -- bash /opt/facegallery/deploy/proxmox/install.sh`. To change the PIN, add
+`env ADMIN_PIN=new-pin` before `bash`. `deploy/proxmox/install.sh` also works on its own on
+any Ubuntu 24.04 or Debian 12+ machine or VM.
+
 ### Guest gallery
 
 A plain HTML page served by the server, so it loads quickly on any phone with no app
