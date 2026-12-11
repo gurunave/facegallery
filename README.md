@@ -192,7 +192,7 @@ Data from before events existed moves into an event called "My event".
 | `GET` | `/photos` | Photos, newest first (`limit`, `offset`, `status=starred`; `pending` or `hidden` 🔒). Repeat `person=` to get only photos with all those people. The total is in the `X-Total-Count` header |
 | `GET` | `/photos.zip` | The same photos (with `person=`) as one zip file |
 | `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image (`?download=true` to save it as a file) |
-| `GET` | `/photos/{id}/preview` | A copy at most 720 px, for grids |
+| `GET` | `/photos/{id}/preview` | A copy at most 720 px, for grids (`size=screen` for a TV-sized copy). Use the `preview_url` the photo lists give: its `?v=` tag lets browsers keep the image |
 | `PATCH` 🔒 | `/photos/{id}` | Hide from guests or show (approve) again: `{"hidden": true}`; star: `{"starred": true}` |
 | `DELETE` 🔒 | `/photos/{id}` | Delete a photo; people left with no photos are removed |
 | `POST` | `/search` | Who is in this selfie (multipart `file`)? `{"person_id": 3, "faces_found": 1}`; nothing is stored |
@@ -245,6 +245,21 @@ router, and Cloudflare provides the https certificate.
 
 Don't put Cloudflare Access (login) in front of the gallery, or guests will hit a sign-in page.
 Use the gallery PIN or link expiry on the admin page to control who sees the photos instead.
+
+### Caching
+
+Guests' phones keep photos, faces, scripts and styles, so the gallery opens fast the second
+time. You don't need to set anything up:
+
+- Image addresses from the server end in a `?v=` tag. Phones keep those images, and a photo
+  you hide or delete drops out of the gallery straight away, because the photo list itself is
+  always fresh.
+- Photos are marked *private*, so Cloudflare never keeps a copy. The gallery PIN, a closed
+  gallery and hidden photos still apply to everyone.
+- Scripts and styles get a new tag when the server is updated, so phones and Cloudflare pick
+  up the new version on the next visit, with no need to clear any cache.
+- Don't add a Cloudflare cache rule that caches everything: it would serve photos to people
+  without the gallery PIN.
 
 ## Run the app
 

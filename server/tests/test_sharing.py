@@ -24,7 +24,7 @@ def test_shared_photo_link_gets_a_preview_for_an_open_gallery_only(pinned, engin
     configure(pinned, public_url="https://party.example.com")
     page = pinned.get(f"/?photo={photo['id']}")
     assert page.status_code == 200
-    assert f'og:image" content="https://party.example.com/photos/{photo["id"]}/preview"' in page.text
+    assert f'og:image" content="https://party.example.com/photos/{photo["id"]}/preview?v=' in page.text
     # Plain gallery and unknown photos: no preview.
     assert "og:image" not in pinned.get("/").text
     assert "og:image" not in pinned.get("/?photo=9999").text

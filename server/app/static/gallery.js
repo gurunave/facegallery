@@ -347,7 +347,7 @@ function tile(photo, arrived) {
   img.loading = "lazy";
   img.decoding = "async";
   img.addEventListener("load", () => img.classList.add("loaded"), { once: true });
-  img.src = `/photos/${photo.id}/preview`;
+  img.src = photo.preview_url;
   button.append(img);
   button.addEventListener("click", () => openViewer(state.photos.findIndex((p) => p.id === photo.id)));
   li.append(button);
@@ -735,7 +735,7 @@ function showViewing() {
   if (!photo) return;
   els.viewerImg.src = photo.url;
   els.viewerImg.alt = describe(photo);
-  els.viewerSave.href = `${photo.url}?download=true`;
+  els.viewerSave.href = `${photo.url}${photo.url.includes("?") ? "&" : "?"}download=true`;
   els.viewerSave.hidden = !state.downloads;
   els.viewerSave.setAttribute("download", `face-gallery-${photo.id}.jpg`);
   // The system share sheet needs a secure page (https); WhatsApp and Copy link work everywhere.

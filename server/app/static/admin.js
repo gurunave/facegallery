@@ -450,7 +450,7 @@ function photoTile(photo) {
   const img = document.createElement("img");
   img.loading = "lazy";
   img.alt = `Photo ${photo.id}`;
-  img.src = `/photos/${photo.id}/preview`;
+  img.src = photo.preview_url;
   a.append(img);
   const pick = document.createElement("input");
   pick.type = "checkbox";

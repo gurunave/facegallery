@@ -6,6 +6,8 @@ Run from the server/ folder:
 import hashlib
 import hmac
 import io
+import os
+import re
 import tempfile
 import time
 import uuid
@@ -14,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from html import escape
 from typing import Literal
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 import numpy as np
 import segno
@@ -46,6 +48,78 @@ GALLERY_COOKIE = "fg_gallery"
 LIVE_COOKIE = "fg_live"
 ADMIN_COOKIE = "fg_admin"
 
+# ---- caching -----------------------------------------------------------------
+# Image and script addresses carry a ?v= tag that changes whenever the file behind them
+# changes, so browsers (and, for scripts and styles, Cloudflare) can keep them for a long
+# time. An address without the right tag is checked with the server every time.
+YEAR = 365 * 24 * 3600
+# Photos stay "private": only the guest's own browser keeps them, never Cloudflare, so a
+# gallery PIN, a closed gallery or a hidden photo still applies to everyone else.
+IMAGE_KEEP = f"private, max-age={YEAR}, immutable"
+IMAGE_CHECK = "private, no-cache"
+STATIC_KEEP = f"public, max-age={YEAR}, immutable"
+# Fonts are linked from the CSS without a tag. They never change (a new font gets a new name).
+FONT_KEEP = "public, max-age=2592000"
+CHECK = "no-cache"
+
+
+def file_version(filename: str) -> str:
+    """The ?v= tag for a photo and its faces. Photo files get a fresh random name on upload,
+    so this changes when an id is reused after a delete."""
+    return Path(filename).stem[:12]
+
+
+_static_versions: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def static_version(rel: str) -> str | None:
+    """The ?v= tag for a file in static/: a hash of its contents (recomputed when it changes)."""
+    path = STATIC_DIR / rel
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _static_versions.get(rel)
+    if hit and hit[0] == key:
+        return hit[1]
+    version = hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+    _static_versions[rel] = (key, version)
+    return version
+
+
+def page_html(name: str) -> str:
+    """A page from static/ with ?v= tags on its scripts and styles, so a server update reaches
+    every phone straight away while unchanged files stay cached."""
+
+    def tag(match: re.Match) -> str:
+        rel = match.group(1)
+        version = None if rel.startswith("fonts/") else static_version(rel)
+        return f'"/static/{rel}?v={version}"' if version else match.group(0)
+
+    return re.sub(r'"/static/([^"?]+)"', tag, (STATIC_DIR / name).read_text(encoding="utf-8"))
+
+
+def page_response(html: str) -> Response:
+    return Response(html, media_type="text/html", headers={"Cache-Control": CHECK})
+
+
+class VersionedStatic(StaticFiles):
+    """static/ files: kept for a year when asked for with their current ?v= tag."""
+
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            rel = path.replace(os.sep, "/")
+            asked = parse_qs(scope.get("query_string", b"").decode()).get("v", [None])[0]
+            if rel.startswith("fonts/"):
+                response.headers["Cache-Control"] = FONT_KEEP
+            elif asked and asked == static_version(rel):
+                response.headers["Cache-Control"] = STATIC_KEEP
+            else:
+                response.headers["Cache-Control"] = CHECK
+        return response
+
 
 class FaceOut(BaseModel):
     id: int
@@ -59,6 +133,7 @@ class PhotoOut(BaseModel):
     id: int
     event_id: int
     url: str
+    preview_url: str
     width: int
     height: int
     created_at: str
@@ -222,14 +297,16 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     app.state.store = store
     # The booth's latest countdown, for the live screen: kept in memory, it only matters for seconds.
     countdown = {"id": 0, "ends": 0.0}
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", VersionedStatic(directory=STATIC_DIR), name="static")
 
     # ---- helpers ----------------------------------------------------------
     def photo_out(row) -> PhotoOut:
+        v = file_version(row["filename"])
         return PhotoOut(
             id=row["id"],
             event_id=row["event_id"],
-            url=f"/photos/{row['id']}/image",
+            url=f"/photos/{row['id']}/image?v={v}",
+            preview_url=f"/photos/{row['id']}/preview?v={v}",
             width=row["width"],
             height=row["height"],
             created_at=row["created_at"],
@@ -242,11 +319,15 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                     person_id=f["person_id"],
                     bbox=[f["x1"], f["y1"], f["x2"], f["y2"]],
                     score=f["score"],
-                    thumb_url=f"/faces/{f['id']}/thumb",
+                    thumb_url=f"/faces/{f['id']}/thumb?v={v}",
                 )
                 for f in store.faces_for_photo(row["id"])
             ],
         )
+
+    def cover_url(row) -> str:
+        v = file_version(row["cover_filename"] or "")
+        return f"/faces/{row['cover_face_id']}/thumb?v={v}"
 
     def person_out(row) -> PersonOut:
         return PersonOut(
@@ -254,7 +335,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             name=row["name"],
             face_count=row["face_count"],
             photo_count=row["photo_count"],
-            cover_url=f"/faces/{row['cover_face_id']}/thumb",
+            cover_url=cover_url(row),
         )
 
     def event_out(row) -> EventOut:
@@ -372,10 +453,17 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             if d.score >= settings.min_face_score
         ]
 
+    def image_cache(asked: str | None, filename: str) -> str:
+        """Keep an image for good when it was asked for with its current tag; a hidden or
+        deleted photo then drops out of the photo lists, so pages stop showing it."""
+        return IMAGE_KEEP if asked and asked == file_version(filename) else IMAGE_CHECK
+
     def remove_photo_files(photo_id: int, filename: str) -> None:
         (store.photo_dir / filename).unlink(missing_ok=True)
         (store.thumb_dir / f"photo-{photo_id}.jpg").unlink(missing_ok=True)
         (store.thumb_dir / f"screen-{photo_id}.jpg").unlink(missing_ok=True)
+        for face_thumb in store.thumb_dir.glob(f"face-*-{file_version(filename)}.jpg"):
+            face_thumb.unlink(missing_ok=True)
 
     def delete_photo_and_files(photo_id: int) -> bool:
         with store.lock:
@@ -389,11 +477,10 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     @app.get("/", include_in_schema=False)
     def gallery(request: Request, photo: int | None = None):
         # The guest gallery: faces as filters, new photos appear on their own.
-        page = STATIC_DIR / "gallery.html"
+        html = page_html("gallery.html")
         if photo is None:
-            return FileResponse(page, media_type="text/html")
+            return page_response(html)
         # A shared photo link: give chat apps a preview, but only of an open gallery's visible photo.
-        html = page.read_text(encoding="utf-8")
         row = store.get_photo(photo)
         cfg = config()
         if row is not None and not row["hidden"] and not row["pending"] and gallery_status(request, cfg) == "open":
@@ -402,16 +489,16 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             title = escape(event["name"] if event and event["name"] != "My event" else "Face Gallery")
             meta = (
                 f'<meta property="og:title" content="A photo from {title}">\n'
-                f'  <meta property="og:image" content="{escape(base)}/photos/{row["id"]}/preview">\n'
+                f'  <meta property="og:image" content="{escape(base)}/photos/{row["id"]}/preview?v={file_version(row["filename"])}">\n'
                 f'  <meta property="og:type" content="website">\n'
             )
             html = html.replace("<title>", meta + "  <title>", 1)
-        return Response(html, media_type="text/html")
+        return page_response(html)
 
     @app.get("/live", include_in_schema=False)
     def live():
         # A slideshow of the newest photos, for a screen next to the booth.
-        return FileResponse(STATIC_DIR / "live.html", media_type="text/html")
+        return page_response(page_html("live.html"))
 
     @app.get("/gallery-qr.svg", include_in_schema=False)
     def gallery_qr(
@@ -446,7 +533,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         A browser opening /admin (asking for HTML, without the PIN header) gets the web admin page.
         """
         if HEADER not in request.headers and "text/html" in request.headers.get("accept", ""):
-            return FileResponse(STATIC_DIR / "admin.html", media_type="text/html")
+            return page_response(page_html("admin.html"))
         guard.require(request)
         return Response(status_code=204)
 
@@ -756,7 +843,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return photo_out(store.get_photo(photo_id))
 
     @app.get("/photos/{photo_id}/image")
-    def photo_image(request: Request, photo_id: int, download: bool = False):
+    def photo_image(request: Request, photo_id: int, download: bool = False, v: str | None = None):
         row = visible_photo(request, photo_id)
         if download:
             require_downloads(request, config())
@@ -766,7 +853,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             # download=true makes browsers save the file instead of opening it
             filename=f"face-gallery-{photo_id}.jpg" if download else None,
             content_disposition_type="attachment",
-            headers={"Cache-Control": "private, no-cache"},
+            headers={"Cache-Control": image_cache(v, row["filename"])},
         )
 
     @app.delete("/photos/{photo_id}", status_code=204)
@@ -777,7 +864,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return Response(status_code=204)
 
     @app.get("/photos/{photo_id}/preview")
-    def photo_preview(request: Request, photo_id: int, size: Literal["grid", "screen"] = "grid"):
+    def photo_preview(
+        request: Request, photo_id: int, size: Literal["grid", "screen"] = "grid", v: str | None = None
+    ):
         """A small copy for the gallery grid, so guests' phones don't load full photos.
 
         size=screen is a bigger copy for the live screen: sharp on a TV, quick over venue Wi-Fi.
@@ -792,17 +881,17 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                 tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
                 img.save(tmp, "JPEG", quality=82)
                 tmp.replace(path)
-        # no-cache: browsers check back, so a photo hidden later stops showing.
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, row["filename"])})
 
     # ---- faces ---------------------------------------------------------------
     @app.get("/faces/{face_id}/thumb")
-    def face_thumb(request: Request, face_id: int):
+    def face_thumb(request: Request, face_id: int, v: str | None = None):
         require_view(request)
         face = store.get_face(face_id)
         if face is None or (face["hidden"] and not admin_viewer(request)):
             raise HTTPException(404, "Face not found")
-        path = store.thumb_dir / f"{face_id}.jpg"
+        # The photo's tag is in the name: face ids can be reused after a delete.
+        path = store.thumb_dir / f"face-{face_id}-{file_version(face['filename'])}.jpg"
         if not path.exists():
             with Image.open(store.photo_dir / face["filename"]) as img:
                 # Square crop around the face with some margin.
@@ -819,7 +908,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                 tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
                 crop.save(tmp, "JPEG", quality=85)
                 tmp.replace(path)
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, face["filename"])})
 
     @app.patch("/faces/{face_id}", response_model=PhotoOut)
     def move_face(request: Request, face_id: int, body: FaceMove):
@@ -923,7 +1012,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                 "name": r["name"],
                 "current_name": r["current_name"],
                 "created_at": r["created_at"],
-                "cover_url": f"/faces/{person['cover_face_id']}/thumb",
+                "cover_url": cover_url(person),
             })
         return out
 
