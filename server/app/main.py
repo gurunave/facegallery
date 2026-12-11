@@ -220,8 +220,10 @@ class AdminConfig(BaseModel):
     ] = "christmas"
     live_title: str = Field("", max_length=120)
     live_message: str = Field("", max_length=200)
-    # single: one photo at a time; mosaic: a wall of photos; mixed: mostly single, a wall now and then
-    live_layout: Literal["single", "mosaic", "mixed"] = "mixed"
+    # single: one photo at a time; mosaic: a wall of photos; mixed: mostly single, a wall now and then;
+    # polaroid: prints dropping onto a pile; pair: two photos side by side; filmstrip: one photo with
+    # a strip of the latest below; spotlight: single photos, and now and then one person with theirs
+    live_layout: Literal["single", "mosaic", "mixed", "polaroid", "pair", "filmstrip", "spotlight"] = "mixed"
     live_names: bool = True
     live_motion: bool = True
     live_counter: bool = True

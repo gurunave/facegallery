@@ -117,6 +117,15 @@ Open `http://<server>:8000/live` on a TV or laptop beside the booth. Each new ph
 as soon as it arrives, marked "Just taken"; in between it cycles through the latest 30.
 A QR code in the corner opens the gallery. Hidden photos never appear.
 
+Pick how photos are shown under Admin → Live screen → Layout:
+
+- **Mixed** (default): one photo at a time, with a photo wall now and then
+- **One photo at a time**, or a **Photo wall** of six that keeps changing
+- **Polaroid pile**: each photo drops onto a pile as a white-framed print, with the names written underneath
+- **Side by side**: two photos at a time, so upright phone photos fill a wide TV
+- **Filmstrip**: one big photo with the latest ones sliding along underneath
+- **Person spotlight**: one photo at a time, and now and then one named person with their face, name and a few of their photos
+
 ### Admin PIN
 
 Start the server with `ADMIN_PIN` set (any text; longer is safer) and uploading, deleting,
@@ -149,7 +158,7 @@ Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. F
   PIN (typed once per phone), set a time when the link stops working, and turn guest
   downloads on or off.
 - **Live screen**: turn it on or off, give it its own PIN, set seconds per photo, show only
-  starred photos, pick a theme (five animated Christmas looks made for a TV across the room: Attitude of Gratitude, Winter Wonderland, Silent Night, Merry & Bright and Warm Wishes, plus Gold, Party, Bright and Plain), and set the title and message.
+  starred photos, pick a theme (five animated Christmas looks made for a TV across the room: Attitude of Gratitude, Winter Wonderland, Silent Night, Merry & Bright and Warm Wishes, plus Gold, Party, Bright and Plain), pick a layout (see Live screen above), and set the title and message.
   With a live screen PIN, the screen keeps working while the gallery is closed or locked.
 - **Events**: start, rename, switch and delete events, with a QR code, gallery link and ZIP per event.
 - **People**: rename, merge, delete, and download a person's photos as a ZIP.
