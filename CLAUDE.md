@@ -89,6 +89,11 @@ working notes for developing and maintaining it.
   camera, play/pause); presses < 0.8 s apart count once; countdown off/3/5 s; photos are
   saved the way the phone is held (uses `sensors_plus`); failed uploads queue on the
   phone and retry.
+- DSLR mode (1.4.0, `lib/dslr/`): polls the phone's gallery (`photo_manager`, every 2 s)
+  for photos added after the page opened, skips non-JPEG/PNG/WebP (RAW), reads a
+  ~2048 px JPEG copy and sends it through the booth's `UploadQueue`. A camera app
+  (Wi-Fi auto transfer or USB tethering) puts the photos in the gallery. Needs
+  `READ_MEDIA_IMAGES`; with "selected photos only" access new photos may be missed.
 - The app allows cleartext http for LAN servers.
 
 ## Run locally (Windows, PowerShell)
@@ -147,7 +152,7 @@ flutter build apk --release --dart-define=PUBLIC_URL=https://<public gallery add
   The Gradle heap is 4 GB (`app/android/gradle.properties`), so a 16 GB laptop stays
   usable while building; run `.\gradlew --stop` in `app/android` afterwards to free it.
 - **Versioning:** `version: X.Y.Z+N` in `app/pubspec.yaml`; `N` (versionCode) must
-  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key). Keep `appVersion` in `app/lib/config.dart` in step.
+  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key), 1.4.0+6 (DSLR mode). Keep `appVersion` in `app/lib/config.dart` in step.
 - **Publishing:** commit the APK as `face-gallery-<version>.apk` to the `downloads`
   branch and update its README. Phone link:
   `https://github.com/gurunave/facegallery/raw/downloads/face-gallery-<version>.apk`.

@@ -360,6 +360,29 @@ Notes:
 - Remotes work on Android. iPhones keep volume buttons to themselves, so on iOS only
   remotes that send Enter or Space work; use the on-screen button otherwise.
 
+### DSLR mode
+
+Shoot with a proper camera: the camera sends each photo to a team phone, and the phone
+uploads it by itself, so DSLR photos show on the live screen within seconds.
+
+1. In the camera menu, set the image quality to **JPEG** (or JPEG + RAW). RAW files
+   (.CR3, .NEF, .ARW) can't be read by the server and are skipped.
+2. Get each photo onto the phone as it is taken:
+   - Wireless: the camera maker's app (Canon Camera Connect, Nikon SnapBridge, Sony
+     Creators' App) with automatic transfer turned on ("send to smartphone after shooting").
+   - Cable: a USB-C (OTG) cable from the camera to the phone, and a tethering app that
+     saves each shot to the phone's gallery.
+3. On Add photo, open **DSLR mode** and allow the app to see all photos. Under "Photos
+   from", pick the camera app's folder, so screenshots and other photos aren't sent.
+4. Keep the screen open (it stays on). Each new photo is shrunk to about 2048 px on the
+   phone and uploaded, oldest first; the card shows what's waiting and how many are
+   uploaded. Photos already on the phone when DSLR mode opens are not sent.
+
+Notes:
+- If the server can't be reached, photos wait and upload when it's back.
+- The live screen's "Smile!" countdown only comes from the photo booth.
+- Android only (iPhones don't let apps watch the photo library this way).
+
 ### Look and feel
 
 A calm grey-green palette ("eucalyptus") with one accent, heather, kept for faces only:

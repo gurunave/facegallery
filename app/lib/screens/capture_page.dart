@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../booth/booth_page.dart';
+import '../dslr/dslr_page.dart';
 import '../models.dart';
 import '../team_session.dart';
 import '../theme.dart';
@@ -161,13 +162,36 @@ class _CapturePageState extends State<CapturePage> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                  child: _BoothEntry(
+                  child: _ModeEntry(
+                    icon: Icons.settings_remote_outlined,
+                    title: 'Photo booth',
+                    body:
+                        'Put the phone on a tripod and take photos with a '
+                        'Bluetooth remote. Each photo uploads by itself.',
                     onOpen: busy
                         ? null
                         : () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) =>
                                   BoothPage(session: widget.session),
+                            ),
+                          ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: _ModeEntry(
+                    icon: Icons.camera_outlined,
+                    title: 'DSLR mode',
+                    body:
+                        'Shoot with a camera that sends its photos to this '
+                        'phone (Wi-Fi app or USB cable). Each new photo '
+                        'uploads by itself.',
+                    onOpen: busy
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => DslrPage(session: widget.session),
                             ),
                           ),
                   ),
@@ -530,9 +554,17 @@ class _FoundFace extends StatelessWidget {
 }
 
 /// Opens the photo booth: tripod, Bluetooth remote, automatic uploads.
-class _BoothEntry extends StatelessWidget {
-  const _BoothEntry({required this.onOpen});
+class _ModeEntry extends StatelessWidget {
+  const _ModeEntry({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.onOpen,
+  });
 
+  final IconData icon;
+  final String title;
+  final String body;
   final VoidCallback? onOpen;
 
   @override
@@ -552,19 +584,15 @@ class _BoothEntry extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           child: Row(
             children: [
-              Icon(Icons.settings_remote_outlined, color: p.eucalyptus),
+              Icon(icon, color: p.eucalyptus),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Photo booth', style: t.titleMedium),
+                    Text(title, style: t.titleMedium),
                     const SizedBox(height: 2),
-                    Text(
-                      'Put the phone on a tripod and take photos with a '
-                      'Bluetooth remote. Each photo uploads by itself.',
-                      style: t.bodySmall,
-                    ),
+                    Text(body, style: t.bodySmall),
                   ],
                 ),
               ),
