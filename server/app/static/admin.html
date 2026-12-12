@@ -94,6 +94,20 @@
           <span>Event</span>
           <select id="photo-event"></select>
         </label>
+        <label class="field compact">
+          <span>Group by</span>
+          <select id="photo-group">
+            <option value="">No grouping</option>
+            <option value="hour">Hour</option>
+            <option value="day">Day</option>
+            <option value="device">Who took it</option>
+            <option value="person">Person in the photo</option>
+            <option value="count">How many people</option>
+            <option value="status">Status</option>
+            <option value="shape">Shape (upright or wide)</option>
+            <option value="starred">Starred or not</option>
+          </select>
+        </label>
         <label class="switch">
           <input type="checkbox" id="approval-toggle">
           <span>Approve new photos before guests see them</span>
@@ -120,6 +134,7 @@
       </div>
       <p class="muted" id="photo-summary"></p>
       <ul class="photo-grid" id="photo-grid"></ul>
+      <div class="photo-groups" id="photo-groups" hidden></div>
       <div class="more"><button type="button" class="button button-ghost" id="photo-more" hidden>Load more</button></div>
     </section>
 

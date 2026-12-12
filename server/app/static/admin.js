@@ -434,15 +434,30 @@ async function loadPhotos(reset) {
   const { body, res } = await api(`/photos?${params}`);
   state.photoTotal = Number(res.headers.get("X-Total-Count") || 0);
   state.photos.push(...body);
+  // Grouped, every photo of the event is loaded, so each group is complete.
+  while (photoGroup.value && body.length && state.photos.length < state.photoTotal) {
+    params.set("offset", state.photos.length);
+    const more = (await api(`/photos?${params}`)).body;
+    if (!more.length) break;
+    state.photos.push(...more);
+  }
+  if (photoGroup.value === "person") await loadPhotoPeople();
   renderPhotos(reset);
   api("/admin/stats").then(({ body: s }) => renderPendingCount(s.pending)).catch(() => {});
 }
 
 function renderPhotos(reset) {
   const grid = $("photo-grid");
-  if (reset) grid.replaceChildren();
-  const have = new Set([...grid.children].map((li) => Number(li.dataset.id)));
-  grid.append(...state.photos.filter((p) => !have.has(p.id)).map(photoTile));
+  const grouped = Boolean(photoGroup.value);
+  grid.hidden = grouped;
+  $("photo-groups").hidden = !grouped;
+  if (grouped) {
+    renderPhotoGroups();
+  } else {
+    if (reset) grid.replaceChildren();
+    const have = new Set([...grid.children].map((li) => Number(li.dataset.id)));
+    grid.append(...state.photos.filter((p) => !have.has(p.id)).map(photoTile));
+  }
   const label = { "": "", pending: " waiting for approval", hidden: " hidden", starred: " starred" }[state.photoStatus];
   $("photo-summary").textContent = state.photoTotal
     ? `${state.photoTotal} photo${state.photoTotal === 1 ? "" : "s"}${label}`
@@ -478,6 +493,7 @@ function photoTile(photo) {
     else state.selectedPhotos.delete(photo.id);
     li.classList.toggle("selected", pick.checked);
     renderBulk();
+    if (photoGroup.value) renderPhotoGroups(); // the same photo can be in several groups
   });
   const badges = document.createElement("div");
   badges.className = "badges";
@@ -529,6 +545,10 @@ async function patchPhoto(photo, changes) {
     return;
   }
   state.photos[i] = body;
+  if (photoGroup.value) {
+    renderPhotoGroups(); // the photo may move to another group
+    return;
+  }
   const old = $("photo-grid").querySelector(`li[data-id="${photo.id}"]`);
   old?.replaceWith(photoTile(body));
 }
@@ -548,6 +568,7 @@ function dropPhotos(ids) {
     state.selectedPhotos.delete(id);
     $("photo-grid").querySelector(`li[data-id="${id}"]`)?.remove();
   }
+  if (photoGroup.value) renderPhotoGroups();
   renderBulk();
   renderPhotos(false);
 }
@@ -582,6 +603,7 @@ $("bulk-clear").addEventListener("click", () => {
   for (const el of document.querySelectorAll(".photo-pick")) el.checked = false;
   for (const el of document.querySelectorAll(".photo.selected")) el.classList.remove("selected");
   renderBulk();
+  if (photoGroup.value) renderPhotoGroups();
 });
 
 $("photo-filter").addEventListener("click", (e) => {
@@ -596,6 +618,139 @@ $("photo-event").addEventListener("change", () => {
   loadPhotos(true).catch(failed);
 });
 $("photo-more").addEventListener("click", () => loadPhotos(false).catch(failed));
+
+// ---- grouping the photos (kept on this computer) ----------------------------------------------
+
+const photoGroup = $("photo-group");
+{
+  const saved = localStorage.getItem("fg:admin:photo-group") || "";
+  photoGroup.value = [...photoGroup.options].some((o) => o.value === saved) ? saved : "";
+}
+photoGroup.addEventListener("change", () => {
+  localStorage.setItem("fg:admin:photo-group", photoGroup.value);
+  loadPhotos(true).catch(failed);
+});
+
+let photoPeople = new Map(); // person id -> name, for "Person in the photo"
+async function loadPhotoPeople() {
+  const params = new URLSearchParams({ include_hidden: "true" });
+  if (state.photoEvent) params.set("event", state.photoEvent);
+  const people = (await api(`/persons?${params}`)).body;
+  photoPeople = new Map(people.map((p) => [p.id, p.name]));
+}
+
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const hourFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
+function dayLabel(date) {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return dayFormat.format(date);
+}
+
+// For each grouping: the groups a photo belongs to, as [sort key, heading] pairs.
+// Photos arrive newest first, and groups keep that order unless a key says otherwise.
+const GROUPINGS = {
+  hour(p) {
+    const d = new Date(p.created_at);
+    const start = new Date(d);
+    start.setMinutes(0, 0, 0);
+    const end = new Date(start.getTime() + 3600_000);
+    return [[-start.getTime(), `${dayLabel(d)}, ${hourFormat.format(start)} – ${hourFormat.format(end)}`]];
+  },
+  day(p) {
+    const d = new Date(p.created_at);
+    const start = new Date(d);
+    start.setHours(0, 0, 0, 0);
+    return [[-start.getTime(), dayLabel(d)]];
+  },
+  device(p) {
+    const phone = p.device_id && state.team?.get(p.device_id);
+    if (phone) return [[phone.name.toLowerCase(), `${phone.name}'s phone`]];
+    if (p.device_id) return [["~1", "A phone that was removed from the team"]];
+    return [["~2", "Admin page or the older app"]];
+  },
+  person(p) {
+    const ids = [...new Set(p.faces.map((f) => f.person_id).filter((id) => id != null))];
+    if (!ids.length) return [["~", "No faces found"]];
+    return ids.map((id) => {
+      const name = photoPeople.get(id);
+      return [name ? `a${name.toLowerCase()}` : `b${String(id).padStart(8, "0")}`, name || `Person ${id} (no name yet)`];
+    });
+  },
+  count(p) {
+    const n = new Set(p.faces.map((f) => f.person_id)).size;
+    if (n === 0) return [[5, "No faces found"]];
+    if (n === 1) return [[1, "Just one person"]];
+    if (n === 2) return [[2, "Two people"]];
+    if (n <= 5) return [[3, "Small group (3 to 5)"]];
+    return [[4, "Big group (6 or more)"]];
+  },
+  status(p) {
+    if (p.pending) return [[1, "Waiting for approval"]];
+    if (p.hidden) return [[4, "Hidden"]];
+    if (p.starred) return [[2, "Starred"]];
+    return [[3, "Shown to guests"]];
+  },
+  shape(p) {
+    const ratio = p.width / p.height;
+    if (ratio < 0.9) return [[1, "Upright"]];
+    if (ratio > 1.1) return [[2, "Wide"]];
+    return [[3, "Square"]];
+  },
+  starred(p) {
+    return p.starred ? [[1, "Starred"]] : [[2, "Not starred"]];
+  },
+};
+
+function renderPhotoGroups() {
+  const by = GROUPINGS[photoGroup.value];
+  if (!by) return;
+  const groups = new Map(); // heading -> { key, photos }
+  for (const photo of state.photos) {
+    for (const [key, heading] of by(photo)) {
+      if (!groups.has(heading)) groups.set(heading, { key, photos: [] });
+      groups.get(heading).photos.push(photo);
+    }
+  }
+  // "Person in the photo" puts the most photographed people first, then by name.
+  const sorted = [...groups].sort(([, a], [, b]) => {
+    if (photoGroup.value === "person" && (a.key === "~") !== (b.key === "~")) return a.key === "~" ? 1 : -1;
+    if (photoGroup.value === "person") return b.photos.length - a.photos.length || String(a.key).localeCompare(String(b.key));
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  });
+  $("photo-groups").replaceChildren(...sorted.map(([heading, { photos }]) => photoGroupSection(heading, photos)));
+}
+
+function photoGroupSection(heading, photos) {
+  const section = document.createElement("section");
+  section.className = "photo-group";
+  const head = document.createElement("div");
+  head.className = "photo-group-head";
+  const title = document.createElement("h3");
+  title.textContent = heading;
+  const count = document.createElement("p");
+  count.className = "muted";
+  count.textContent = `${photos.length} photo${photos.length === 1 ? "" : "s"}`;
+  const allPicked = () => photos.every((p) => state.selectedPhotos.has(p.id));
+  const pick = button(allPicked() ? "Clear these" : "Select these", "text-button", () => {
+    const select = !allPicked();
+    for (const p of photos) {
+      if (select) state.selectedPhotos.add(p.id);
+      else state.selectedPhotos.delete(p.id);
+    }
+    renderPhotoGroups();
+    renderBulk();
+  });
+  head.append(title, count, pick);
+  const grid = document.createElement("ul");
+  grid.className = "photo-grid";
+  grid.append(...photos.map(photoTile));
+  section.append(head, grid);
+  return section;
+}
 
 // ---- team phones -----------------------------------------------------------------------------
 

@@ -98,6 +98,20 @@ def test_live_photo_size_is_saved_and_offered_on_the_admin_page(pinned):
     assert pinned.put("/admin/settings", json={"live_size": "huge"}, headers=PIN).status_code == 422
 
 
+def test_admin_photo_groupings_are_all_offered_and_handled():
+    import re
+    from pathlib import Path
+
+    static = Path(__file__).parent.parent / "app" / "static"
+    html = (static / "admin.html").read_text()
+    offered = set(re.findall(r'<option value="([a-z]*)"', html.split('id="photo-group"')[1].split("</select>")[0]))
+    js = (static / "admin.js").read_text()
+    handled = set(re.findall(r"^  ([a-z]+)\(p\) \{", js.split("const GROUPINGS = {")[1].split("\n};")[0], re.M))
+    assert "" in offered  # no grouping
+    assert offered - {""} == handled
+    assert {"hour", "day", "device", "person", "status"} <= handled
+
+
 def test_unknown_looks_are_refused(pinned):
     for key, value in [("live_theme", "disco"), ("live_layout", "grid"), ("gallery_theme", "neon"), ("gallery_layout", "list")]:
         assert pinned.put("/admin/settings", json={key: value}, headers=PIN).status_code == 422

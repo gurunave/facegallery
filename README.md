@@ -154,6 +154,8 @@ Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. F
   the page; iPhone HEIC photos work too). They go to the event chosen in the list, and faces
   are sorted just like booth photos. Hide, show, star or delete photos, one at a time or many
   at once. Turn on "Approve new photos" and new photos wait, hidden, until you approve them.
+  **Group by** sorts the photos under headings: hour, day, who took it, person in the photo,
+  how many people, status, shape (upright or wide), or starred; "Select these" picks a whole group.
 - **Team**: team members ask for access in the phone app, which sends you a WhatsApp message
   with their name and a 4-digit code. Check the code and the number it came from, then
   approve. Approved phones can take and upload photos and nothing else; each photo shows who
