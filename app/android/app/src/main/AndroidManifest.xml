@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- Upload photos to the facegallery server. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- DSLR mode: see new photos that a camera app puts in the gallery. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <!-- The camera plugin asks for the microphone for video; the booth only takes photos. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
     <!-- usesCleartextTraffic allows a plain-http dev server; use https in production. -->
