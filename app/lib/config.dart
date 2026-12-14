@@ -22,4 +22,4 @@ List<String> get serverAddresses => apiBaseUrl.isNotEmpty
     : [lanUrl, if (publicUrl.isNotEmpty) publicUrl];
 
 /// Shown in Settings. Keep in step with `version:` in pubspec.yaml.
-const String appVersion = '1.3.0';
+const String appVersion = '1.4.0';
