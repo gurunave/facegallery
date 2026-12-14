@@ -1,24 +1,27 @@
 # Face Gallery downloads
 
-Android app for the **photo team**: Face Gallery 1.3.0, from `main` (commit 3befb66, PR #23).
+Android app for the **photo team**: Face Gallery 1.4.0, from `main` (commit bc5cdbb, PR #29).
 
-**Install:** download [face-gallery-1.3.0.apk](face-gallery-1.3.0.apk?raw=1) on an Android phone (Android 7 or later) and open it. Allow installing from your browser or file app when Android asks.
+**Install:** download [face-gallery-1.4.0.apk](face-gallery-1.4.0.apk?raw=1) on an Android phone (Android 7 or later) and open it. Allow installing from your browser or file app when Android asks.
 
-**Had 1.2.x on the phone? Uninstall it first.** 1.3.0 is signed with a new key, so Android won't install it over the old app.
+**Have 1.3.0?** Just install 1.4.0 over it: same key, and the phone stays approved.
+**Had 1.2.x on the phone? Uninstall it first.** 1.2.x was signed with an old key, so Android won't install over it.
 
 **First start:** type your name and WhatsApp number and tap **Ask the host**. WhatsApp opens with your request; send it to the host. The app shows a 4-digit code and waits. Once the host approves you on the admin page, the camera opens by itself. Nothing else to set up: the app finds the server on the office network, or over the internet anywhere else.
 
-**New in 1.3.0**
-- Made for the photo team: take photos, Photo booth (Bluetooth remote, countdown, front/back camera, QR code for guests), and look through People and Photos.
-- Phones ask the host for access over WhatsApp; the host approves or removes each phone on the admin page (Team tab). No admin PIN in the app any more.
-- Names, hiding, deleting and events moved to the admin page only.
-- Server address is built in: no setting to type.
+**New in 1.4.0**
+- **DSLR mode**: connect a camera to the phone (USB cable or the camera's own app), open DSLR mode, and every new photo the camera sends to the phone is uploaded by itself. Choose which album to watch; RAW files are skipped (shoot JPEG or RAW+JPEG). The phone stays awake, and photos that fail to send wait and try again.
+- The app asks once for access to the phone's photos, only for DSLR mode.
+
+**Also in the app (since 1.3.0)**
+- Take photos, Photo booth (Bluetooth remote, countdown, front/back camera, QR code for guests), and look through People and Photos.
+- Phones ask the host for access over WhatsApp; the host approves or removes each phone on the admin page (Team tab).
 
 **Notes**
-- Needs the server from `main` (with Team phones).
+- Needs the server from `main`.
 - Signed with a debug key: fine for installing directly, not for the Play Store.
 - No iOS build: that needs a Mac with Xcode and an Apple Developer account (see the README).
 
-SHA-256: `6dd98b60acc6903da16af99bda7ed82d5a909d6705d26dee75b1d7c73321bba0`
+SHA-256: `3afb9b761fd0456cdc200658de0743142da0a07ba82e2a0d6eeef60373dc3ba5`
 
-Older version: [face-gallery-1.2.1.apk](face-gallery-1.2.1.apk?raw=1) (admin features, PIN; signed with the old key).
+Older versions: [face-gallery-1.3.0.apk](face-gallery-1.3.0.apk?raw=1), [face-gallery-1.2.1.apk](face-gallery-1.2.1.apk?raw=1) (admin features, PIN; signed with the old key).
