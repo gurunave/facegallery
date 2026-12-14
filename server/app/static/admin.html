@@ -288,6 +288,38 @@
           <input type="checkbox" name="live_countdown">
           <span>Count down on screen when the booth takes a photo</span>
         </label>
+        <fieldset class="music-box">
+          <legend>Background music</legend>
+          <label class="field">
+            <span>Music</span>
+            <select name="live_music">
+              <option value="off">Off</option>
+              <option value="carols">Christmas carols (built in, music box)</option>
+              <option value="mine">Your own music files</option>
+            </select>
+            <small>Plays through the live screen's speakers. Most browsers only play sound after one click on the live screen; it says so on screen when it needs that.</small>
+          </label>
+          <div class="field" data-music="carols">
+            <span>Carols</span>
+            <div class="checks" id="music-songs"></div>
+            <small>None ticked plays them all, one after another.</small>
+            <div><button type="button" class="button button-small button-ghost" id="music-preview">Listen here</button></div>
+          </div>
+          <div class="field" data-music="mine">
+            <span>Music files</span>
+            <ul class="music-list" id="music-list"></ul>
+            <div class="inline">
+              <button type="button" class="button button-small" id="music-add">Add music files</button>
+              <span class="muted" id="music-progress" aria-live="polite"></span>
+            </div>
+            <input type="file" id="music-input" accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac" multiple hidden>
+            <small>MP3, M4A, OGG, WAV or FLAC, up to 40 MB each, played in a shuffled order. Files are added straight away; use music you're allowed to play at the event.</small>
+          </div>
+          <label class="field" data-music="carols mine">
+            <span>Volume: <output id="music-volume-out">60%</output></span>
+            <input type="range" name="live_music_volume" min="0" max="100" step="5">
+          </label>
+        </fieldset>
         <label class="field">
           <span>Title</span>
           <input type="text" name="live_title" maxlength="120" placeholder="Attitude of Gratitude">
@@ -393,6 +425,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+  <script src="/static/carols.js" defer></script>
   <script src="/static/admin.js" defer></script>
 </body>
 </html>

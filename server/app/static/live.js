@@ -1,11 +1,13 @@
 // Live screen: shows each new photo as soon as it arrives, and in between
-// cycles through the latest ones: one at a time, as a wall, as prints on a pile,
+// shows photos from the whole event in a shuffled order: one at a time, as a wall, as prints on a pile,
 // two side by side, with a filmstrip, or with a person in the spotlight now and then.
 // Hidden photos never show (the server leaves them out).
 "use strict";
 
-const RECENT = 30;
+const RECENT = 30; // the latest photos, checked every poll for new ones
 const POLL_MS = 4000;
+const POOL_MS = 60000; // the whole event's photos, for the rotation, are fetched this often
+const POOL_MAX = 2000;
 const PULSE_MS = 1000; // the booth's countdown and the photo counter
 let SHOW_MS = 7000; // each photo in the rotation (set from the admin page)
 const FRESH_MS = 10000; // a photo just taken stays up longer
@@ -119,13 +121,17 @@ let live = {
   layout: "mixed", size: "normal", names: true, motion: true, counter: true, countdown: true,
 };
 
-let recent = []; // newest first
+let recent = []; // the latest photos, newest first
+let pool = []; // every photo of the event (or every starred one), newest first
+let byId = new Map(); // id -> photo, for everything in `pool`
+let poolKey = null;
+let poolAt = 0;
+let deck = []; // the rotation's shuffled order; dealt from the end, reshuffled when used up
 let persons = new Map(); // id -> named person ({ name, cover_url, photo_count }), for captions and the spotlight
 let newestSeen = 0;
 let fresh = []; // just-arrived photo ids, oldest first
 let current = null;
 let front = 0;
-let index = -1;
 let timer = null;
 let mode = "none"; // what's on screen: none, single, wall, pile, pair or spot
 let shown = []; // the photo ids on screen (single, pair, spot)
@@ -133,6 +139,8 @@ let singlesSinceWall = 0;
 let failures = 0;
 let lastLayout = null;
 let lastSize = null;
+let turn = 0; // goes up on every change of scene, so a photo that loads late doesn't show over a newer one
+let loading = false; // the first photos are still loading
 
 function themeOf() {
   return THEMES[live.theme] || THEMES.christmas;
@@ -172,6 +180,7 @@ async function loadConfig() {
     pin: "Enter the PIN to start the live screen",
   }[live.status] || WAITING_TEXT;
   if (asking && document.activeElement !== pinInput) pinInput.focus();
+  syncMusic();
   return !blocked;
 }
 
@@ -204,6 +213,9 @@ async function poll() {
     setOnline(true);
     if (!open) {
       recent = [];
+      pool = [];
+      byId = new Map();
+      deck = [];
       waiting.hidden = false;
       hideAll();
       return;
@@ -222,19 +234,21 @@ async function poll() {
       if (p.id > newestSeen) {
         if (!firstLoad) fresh.push(p.id);
         newestSeen = p.id;
+        ready(previewUrl(p.id, "screen", photos)); // so it's ready the moment its turn comes
       }
     }
     recent = photos;
+    await updatePool(event, filter, photos);
     fresh = fresh.filter((id) => recent.some((p) => p.id === id));
     waiting.hidden = recent.length > 0;
     waitingTitle.textContent = live.starred_only ? "Starred photos appear here" : WAITING_TEXT;
     const layoutChanged = lastLayout !== null && lastLayout !== live.layout;
     lastLayout = live.layout;
-    const gone = (id) => !recent.some((p) => p.id === id);
+    const gone = (id) => !byId.has(id);
     if (live.layout === "filmstrip") updateStrip();
     if (!recent.length) {
       hideAll();
-    } else if (fresh.length || layoutChanged || mode === "none" || shown.some(gone)) {
+    } else if (fresh.length || layoutChanged || (mode === "none" && !loading) || shown.some(gone)) {
       advance(); // something new, the layout changed, or what's showing was deleted or hidden
     } else if (mode === "wall") {
       refreshWall();
@@ -251,8 +265,53 @@ async function poll() {
   }
 }
 
+// Every photo of the event, so the rotation reaches back to the start of the party, not just
+// the latest ones. The whole list is fetched now and then; in between, the latest photos are
+// merged in, and photos missing from the latest list (deleted or hidden) are dropped.
+async function updatePool(event, filter, latest) {
+  const key = `${event.id}|${filter}`;
+  if (key !== poolKey || Date.now() - poolAt > POOL_MS) {
+    const all = [];
+    for (let offset = 0; offset < POOL_MAX; offset += 200) {
+      const page = await getJson(`/photos?limit=200&offset=${offset}${filter}`);
+      all.push(...page);
+      if (page.length < 200) break;
+    }
+    if (key !== poolKey) deck = [];
+    pool = all;
+    poolKey = key;
+    poolAt = Date.now();
+  }
+  const latestIds = new Set(latest.map((p) => p.id));
+  const full = latest.length === RECENT;
+  const oldestLatest = full ? Math.min(...latest.map((p) => p.id)) : Infinity;
+  pool = [...latest, ...pool.filter((p) => !latestIds.has(p.id) && full && p.id < oldestLatest)];
+  byId = new Map(pool.map((p) => [p.id, p]));
+  deck = deck.filter((id) => byId.has(id));
+}
+
+function shuffled(list) {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// The next photo of the rotation. Each photo shows once before any shows again.
+function nextId() {
+  if (!deck.length) {
+    deck = shuffled(pool.map((p) => p.id));
+    // Don't show the same photo twice in a row across a reshuffle.
+    if (deck.length > 1 && deck[deck.length - 1] === current) [deck[0], deck[deck.length - 1]] = [deck[deck.length - 1], deck[0]];
+  }
+  return deck.pop();
+}
+
 function hideAll() {
   clearTimeout(timer);
+  loading = false;
   current = null;
   setScene("none");
   tag.hidden = true;
@@ -274,18 +333,18 @@ function setScene(next) {
 }
 
 function wallWanted() {
-  if (recent.length < MOSAIC_MIN) return false;
+  if (pool.length < MOSAIC_MIN) return false;
   if (live.layout === "mosaic") return true;
   return live.layout === "mixed" && singlesSinceWall >= SINGLES_PER_WALL;
 }
 
 function advance() {
   clearTimeout(timer);
+  turn++;
   if (!recent.length) return;
   const layout = live.layout;
   if (fresh.length) {
     const id = fresh.shift();
-    index = 0;
     if (layout === "polaroid") showPrint(id, true);
     else showSingle(id, true);
     timer = setTimeout(advance, FRESH_MS);
@@ -305,30 +364,89 @@ function advance() {
       return;
     }
   }
-  index = (index + 1) % recent.length;
-  if (layout === "pair" && recent.length >= 2) {
-    const second = (index + 1) % recent.length;
-    showPair(recent[index].id, recent[second].id);
-    index = second;
+  if (layout === "pair" && pool.length >= 2) {
+    const a = nextId();
+    let b = nextId();
+    if (b === a) b = nextId();
+    showPair(a, b);
   } else if (layout === "polaroid") {
-    showPrint(recent[index].id, false);
+    showPrint(nextId(), false);
   } else {
     singlesSinceWall++;
-    showSingle(recent[index].id, false);
+    showSingle(nextId(), false);
   }
   timer = setTimeout(advance, SHOW_MS);
+  prefetch();
+}
+
+// ---- photos load fully before they show ------------------------------------------------
+// A frame with no photo in it looks broken, so every photo is fetched and decoded first, and
+// the next ones in the rotation are fetched ahead. The browser keeps them (the addresses carry
+// a ?v= tag), so showing one afterwards is instant.
+
+const LOAD_TIMEOUT_MS = 20000;
+const loads = new Map(); // address -> Promise<boolean>
+
+function ready(url) {
+  let promise = loads.get(url);
+  if (promise) return promise;
+  promise = new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = "async";
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(giveUp);
+      if (!ok) loads.delete(url); // try again next time
+      resolve(ok);
+    };
+    const giveUp = setTimeout(() => finish(false), LOAD_TIMEOUT_MS);
+    img.onload = () => (img.decode ? img.decode() : Promise.resolve()).then(() => finish(true), () => finish(true));
+    img.onerror = () => finish(false);
+    img.src = url;
+  });
+  loads.set(url, promise);
+  if (loads.size > 300) loads.delete(loads.keys().next().value);
+  return promise;
+}
+
+// The next photos in the rotation, so they're ready when their turn comes.
+function prefetch() {
+  if (!deck.length) deck = shuffled(pool.map((p) => p.id));
+  for (const id of deck.slice(-2)) ready(previewUrl(id, "screen"));
+}
+
+// When a photo can't be loaded, move on rather than leave the screen waiting.
+function skipSoon(my) {
+  if (my !== turn) return;
+  loading = false;
+  clearTimeout(timer);
+  timer = setTimeout(advance, 1500);
 }
 
 // ---- one photo at a time ---------------------------------------------------------------
 
 // A photo's preview address with its ?v= tag, so the screen's browser keeps it.
-function previewUrl(id, size) {
-  const photo = recent.find((p) => p.id === id);
+function previewUrl(id, size, list = null) {
+  const photo = list ? list.find((p) => p.id === id) : byId.get(id);
   const url = photo?.preview_url || `/photos/${id}/preview`;
   return size ? `${url}${url.includes("?") ? "&" : "?"}size=${size}` : url;
 }
 
 function showSingle(id, isFresh) {
+  const my = turn;
+  const url = previewUrl(id, "screen");
+  if (mode === "none") loading = true;
+  ready(url).then((ok) => {
+    if (my !== turn) return;
+    if (!ok) { skipSoon(my); return; }
+    loading = false;
+    putSingle(id, isFresh, url);
+  });
+}
+
+function putSingle(id, isFresh, url) {
   current = id;
   shown = [id];
   setScene("single");
@@ -347,7 +465,7 @@ function showSingle(id, isFresh) {
     showNames([id], isFresh);
   };
   next.alt = isFresh ? "Photo just taken" : "Photo from the booth";
-  next.src = previewUrl(id, "screen");
+  next.src = url;
 }
 
 // The names of the people in these photos, when the admin page shows names.
@@ -355,7 +473,7 @@ function namesIn(ids) {
   const names = [];
   if (!live.names) return names;
   for (const id of ids) {
-    const photo = recent.find((p) => p.id === id);
+    const photo = byId.get(id);
     for (const face of photo?.faces || []) {
       const name = persons.get(face.person_id)?.name;
       if (name && !names.includes(name)) names.push(name);
@@ -380,18 +498,32 @@ function joinNames(names) {
 // ---- a wall of photos --------------------------------------------------------------------
 
 let swapTimer = null;
-let wallNext = 0; // where in `recent` the next swapped-in photo comes from
 
 function cellCount() {
   return innerWidth >= innerHeight ? 6 : 4;
 }
 
 function showWall() {
+  const my = turn;
+  const want = Math.min(cellCount(), pool.length);
+  // A random handful from the whole event, plus a few spares in case one can't be loaded.
+  const candidates = shuffled(pool.map((p) => p.id)).slice(0, want + 3);
+  if (mode === "none") loading = true;
+  Promise.all(candidates.map((id) => ready(previewUrl(id)).then((ok) => (ok ? id : null)))).then((results) => {
+    if (my !== turn) return;
+    const ids = results.filter((id) => id !== null).slice(0, want);
+    if (!ids.length) { skipSoon(my); return; }
+    loading = false;
+    putWall(ids);
+  });
+}
+
+function putWall(ids) {
   setScene("wall");
   current = null;
   tag.hidden = true;
   namesEl.hidden = true;
-  const count = Math.min(cellCount(), recent.length);
+  const count = ids.length;
   mosaicEl.dataset.count = String(count);
   const cells = [];
   for (let i = 0; i < count; i++) {
@@ -399,15 +531,23 @@ function showWall() {
     cell.className = "cell";
     cell.style.setProperty("--i", i);
     cells.push(cell);
-    placeInCell(cell, recent[i].id, i * 90);
   }
   mosaicEl.replaceChildren(...cells);
-  wallNext = count % recent.length;
+  ids.forEach((id, i) => placeInCell(cells[i], id, i * 90));
   clearInterval(swapTimer);
   swapTimer = setInterval(swapOne, SWAP_MS);
 }
 
+// Puts a photo in a cell once it has loaded; whatever the cell shows stays until then.
 function placeInCell(cell, id, delay = 0, size = undefined) {
+  const url = previewUrl(id, size);
+  return ready(url).then((ok) => {
+    if (ok && cell.isConnected) putInCell(cell, id, url, delay);
+    return ok;
+  });
+}
+
+function putInCell(cell, id, url, delay) {
   const img = new Image();
   img.alt = "";
   img.decoding = "async";
@@ -420,17 +560,16 @@ function placeInCell(cell, id, delay = 0, size = undefined) {
     }, delay);
   };
   cell.append(img);
-  img.src = previewUrl(id, size);
+  img.src = url;
 }
 
 function swapOne() {
   const cells = [...mosaicEl.children];
-  if (!cells.length || recent.length <= cells.length) return;
+  if (!cells.length || pool.length <= cells.length) return;
   const showing = new Set(cells.map((c) => Number(c.dataset.id)));
   let id = null;
-  for (let tries = 0; tries < recent.length; tries++) {
-    const candidate = recent[wallNext].id;
-    wallNext = (wallNext + 1) % recent.length;
+  for (let tries = 0; tries < 12; tries++) {
+    const candidate = pool[Math.floor(Math.random() * pool.length)].id;
     if (!showing.has(candidate)) { id = candidate; break; }
   }
   if (id === null) return;
@@ -440,13 +579,13 @@ function swapOne() {
 
 /// Photos on the wall that were deleted or hidden are swapped out.
 function refreshWall() {
-  if (recent.length < MOSAIC_MIN) { advance(); return; }
-  const ids = new Set(recent.map((p) => p.id));
+  if (pool.length < MOSAIC_MIN) { advance(); return; }
+  const ids = byId;
   const cells = [...mosaicEl.children];
-  if (cells.length !== Math.min(cellCount(), recent.length) && cells.length < recent.length) { showWall(); return; }
+  if (cells.length !== Math.min(cellCount(), pool.length) && cells.length < pool.length) { showWall(); return; }
   for (const cell of cells) {
     if (!ids.has(Number(cell.dataset.id))) {
-      const spare = recent.find((p) => !cells.some((c) => Number(c.dataset.id) === p.id));
+      const spare = shuffled(pool).find((p) => !cells.some((c) => Number(c.dataset.id) === p.id));
       if (spare) placeInCell(cell, spare.id);
     }
   }
@@ -486,14 +625,23 @@ function showPrint(id, isFresh) {
 // ---- two photos side by side -----------------------------------------------------------
 
 function showPair(a, b) {
-  current = null;
-  shown = [a, b];
-  setScene("pair");
-  tag.hidden = true;
-  const halves = [...pairEl.children];
-  placeInCell(halves[0], a, 0, "screen");
-  placeInCell(halves[1], b, 250, "screen");
-  showNames(shown, false);
+  const my = turn;
+  const urls = [previewUrl(a, "screen"), previewUrl(b, "screen")];
+  if (mode === "none") loading = true;
+  Promise.all(urls.map(ready)).then(([okA, okB]) => {
+    if (my !== turn) return;
+    if (!okA && !okB) { skipSoon(my); return; }
+    loading = false;
+    if (!okA || !okB) { putSingle(okA ? a : b, false, okA ? urls[0] : urls[1]); return; }
+    current = null;
+    shown = [a, b];
+    setScene("pair");
+    tag.hidden = true;
+    const halves = [...pairEl.children];
+    putInCell(halves[0], a, urls[0], 0);
+    putInCell(halves[1], b, urls[1], 250);
+    showNames(shown, false);
+  });
 }
 
 // ---- filmstrip: the latest photos along the bottom ---------------------------------
@@ -501,6 +649,20 @@ function showPair(a, b) {
 function updateStrip() {
   if (live.layout !== "filmstrip") return;
   const ids = recent.map((p) => p.id);
+  const key = ids.join(",");
+  if (stripTrack.dataset.want !== key) {
+    // Load the thumbnails first, then swap the whole strip, so no empty squares show.
+    stripTrack.dataset.want = key;
+    Promise.all(ids.map((id) => ready(previewUrl(id)).then((ok) => (ok ? id : null)))).then((results) => {
+      if (stripTrack.dataset.want !== key) return;
+      buildStrip(results.filter((id) => id !== null));
+      updateStrip();
+    });
+  }
+  centreStrip();
+}
+
+function buildStrip(ids) {
   if (stripTrack.dataset.ids !== ids.join(",")) {
     stripTrack.dataset.ids = ids.join(",");
     stripTrack.replaceChildren(...ids.map((id) => {
@@ -512,6 +674,9 @@ function updateStrip() {
       return img;
     }));
   }
+}
+
+function centreStrip() {
   let now = null;
   for (const img of stripTrack.children) {
     const on = Number(img.dataset.id) === current;
@@ -531,13 +696,25 @@ let spotNext = 0;
 function showSpot() {
   const people = [];
   for (const [id, person] of persons) {
-    const photos = recent.filter((p) => p.faces.some((f) => f.person_id === id)).map((p) => p.id);
+    const photos = shuffled(pool.filter((p) => p.faces.some((f) => f.person_id === id)).map((p) => p.id));
     if (photos.length >= 2) people.push({ person, photos });
   }
   if (!people.length) return false;
   const { person, photos } = people[spotNext++ % people.length];
+  const my = turn;
+  const picks = photos.slice(0, SPOT_PHOTOS);
+  Promise.all([ready(person.cover_url), ...picks.map((id) => ready(previewUrl(id)))]).then(([faceOk, ...oks]) => {
+    if (my !== turn) return;
+    const good = picks.filter((_, i) => oks[i]);
+    if (!faceOk || !good.length) { skipSoon(my); return; }
+    putSpot(person, good);
+  });
+  return true;
+}
+
+function putSpot(person, picks) {
   current = null;
-  shown = photos.slice(0, SPOT_PHOTOS);
+  shown = picks;
   setScene("spot");
   tag.hidden = true;
   namesEl.hidden = true;
@@ -550,11 +727,10 @@ function showSpot() {
   box.replaceChildren(...shown.map((id, i) => {
     const cell = document.createElement("div");
     cell.className = "cell";
-    placeInCell(cell, id, 400 + i * 250);
+    putInCell(cell, id, previewUrl(id), 400 + i * 250);
     return cell;
   }));
   restartAnimation($("spot-face"));
-  return true;
 }
 
 // ---- the booth's countdown, and the photo counter -----------------------------------
@@ -668,6 +844,160 @@ document.addEventListener("pointermove", () => {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => document.body.classList.remove("awake"), 2500);
 });
+
+// ---- background music ---------------------------------------------------------------
+// The built-in carols (carols.js, made in the browser) or the host's own music files.
+// Browsers only play sound after someone has clicked or pressed a key on the page, unless
+// the screen's browser is set to allow it, so the screen asks for one click when needed.
+
+const musicNow = $("music-now");
+const musicText = $("music-text");
+const ANNOUNCE_MS = 7000;
+let audioCtx = null;
+let carols = null;
+let track = null; // <audio> for the host's files
+let musicMode = "off";
+let musicKey = "off";
+let musicBlocked = false;
+let announceTimer = null;
+let trackOrder = [];
+let trackIndex = -1;
+
+function musicLevel() {
+  return Math.max(0, Math.min(1, (live.music_volume ?? 60) / 100));
+}
+
+function syncMusic() {
+  const mode = live.status === "open" ? live.music || "off" : "off";
+  const tracks = live.music_tracks || [];
+  const key = mode === "carols" ? `carols|${(live.music_songs || []).join(",")}`
+    : mode === "mine" ? `mine|${tracks.map((t) => t.url).join(",")}` : "off";
+  if (key !== musicKey) {
+    const was = musicMode;
+    musicKey = key;
+    musicMode = mode;
+    if (mode === "mine" && was === "mine") {
+      startTracks(true); // a file was added or deleted: keep the current song playing
+    } else {
+      stopMusic();
+      if (mode === "carols") startCarols();
+      else if (mode === "mine") startTracks(false);
+    }
+  }
+  carols?.setVolume(musicLevel());
+  if (track) track.volume = musicLevel() ** 1.5;
+}
+
+function stopMusic() {
+  carols?.stop();
+  if (track) track.pause();
+  setBlocked(false);
+  hideAnnounce();
+}
+
+function startCarols() {
+  if (!window.Carols) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  audioCtx ??= new Ctx();
+  if (!carols) {
+    carols = window.Carols.createPlayer(audioCtx, audioCtx.destination);
+    carols.onSong = (song) => announce(song.title);
+  }
+  carols.setVolume(musicLevel());
+  carols.start(live.music_songs || []);
+  if (audioCtx.state !== "running") {
+    audioCtx.resume().catch(() => {});
+    setTimeout(() => {
+      if (musicMode === "carols" && audioCtx.state !== "running") setBlocked(true);
+    }, 800);
+  }
+}
+
+function startTracks(keepCurrent) {
+  const tracks = live.music_tracks || [];
+  if (!tracks.length) {
+    if (track) track.pause();
+    return;
+  }
+  if (!track) {
+    track = new Audio();
+    track.preload = "auto";
+    track.addEventListener("ended", nextTrack);
+    track.addEventListener("error", () => setTimeout(nextTrack, 2000));
+  }
+  const playing = keepCurrent && !track.paused ? track.dataset.url : null;
+  trackOrder = shuffled(tracks);
+  const at = playing ? trackOrder.findIndex((t) => t.url === playing) : -1;
+  if (at >= 0) {
+    trackIndex = at;
+    return;
+  }
+  trackIndex = -1;
+  nextTrack();
+}
+
+function nextTrack() {
+  if (musicMode !== "mine" || !trackOrder.length || !track) return;
+  trackIndex = (trackIndex + 1) % trackOrder.length;
+  if (trackIndex === 0 && trackOrder.length > 2) trackOrder = shuffled(trackOrder);
+  const t = trackOrder[trackIndex];
+  track.src = t.url;
+  track.dataset.url = t.url;
+  track.dataset.title = t.title;
+  track.volume = musicLevel() ** 1.5;
+  playTrack();
+}
+
+function playTrack() {
+  track.play().then(() => {
+    setBlocked(false);
+    announce(track.dataset.title);
+  }, (err) => {
+    if (err.name === "NotAllowedError") setBlocked(true);
+    else setTimeout(nextTrack, 2000);
+  });
+}
+
+function setBlocked(on) {
+  musicBlocked = on;
+  musicNow.classList.toggle("ask", on);
+  if (on) {
+    clearTimeout(announceTimer);
+    musicText.textContent = "Click or press a key to start the music";
+    musicNow.hidden = false;
+  } else if (musicNow.classList.contains("ask") || musicText.textContent.startsWith("Click")) {
+    hideAnnounce();
+  }
+}
+
+function announce(title) {
+  if (musicBlocked) return;
+  musicText.textContent = title;
+  musicNow.hidden = false;
+  restartAnimation(musicNow);
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(hideAnnounce, ANNOUNCE_MS);
+}
+
+function hideAnnounce() {
+  clearTimeout(announceTimer);
+  musicNow.hidden = true;
+  musicText.textContent = "";
+}
+
+function unlockMusic() {
+  if (!musicBlocked) return;
+  if (musicMode === "carols" && audioCtx) {
+    audioCtx.resume().then(() => {
+      setBlocked(false);
+      announce("Christmas carols");
+    }, () => {});
+  } else if (musicMode === "mine" && track) {
+    playTrack();
+  }
+}
+for (const type of ["pointerdown", "keydown", "touchstart"]) document.addEventListener(type, unlockMusic, { passive: true });
 
 // ---- Christmas touches: a string of lights and rotating lines ---------------------
 

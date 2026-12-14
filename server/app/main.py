@@ -232,6 +232,11 @@ class AdminConfig(BaseModel):
     live_motion: bool = True
     live_counter: bool = True
     live_countdown: bool = True
+    # Background music on the live screen: off, the built-in carols, or the host's own files.
+    live_music: Literal["off", "carols", "mine"] = "off"
+    live_music_volume: int = Field(60, ge=0, le=100)
+    # Which built-in carols play; empty plays them all.
+    live_music_songs: list[Literal["jingle", "deck", "wish", "silent"]] = Field(default_factory=list)
     # Guest gallery look and extras
     gallery_theme: Literal["classic", "midnight", "festive", "blush"] = "classic"
     gallery_layout: Literal["grid", "masonry", "feed"] = "grid"
@@ -265,6 +270,9 @@ class AdminConfigUpdate(BaseModel):
     live_motion: bool | None = None
     live_counter: bool | None = None
     live_countdown: bool | None = None
+    live_music: str | None = None
+    live_music_volume: int | None = None
+    live_music_songs: list[str] | None = None
     gallery_theme: str | None = None
     gallery_layout: str | None = None
     guest_naming: bool | None = None
@@ -834,7 +842,91 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             "motion": cfg.live_motion,
             "counter": cfg.live_counter,
             "countdown": cfg.live_countdown,
+            "music": cfg.live_music if status == "open" else "off",
+            "music_volume": cfg.live_music_volume,
+            "music_songs": cfg.live_music_songs,
+            "music_tracks": music_tracks() if status == "open" and cfg.live_music == "mine" else [],
         }
+
+    # ---- background music for the live screen ---------------------------------------------
+    music_dir = settings.data_dir / "music"
+    MUSIC_TYPES = {
+        ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg",
+        ".oga": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac", ".webm": "audio/webm",
+    }
+    MUSIC_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$")
+    MAX_TRACKS = 200
+
+    def music_file(name: str) -> Path:
+        path = music_dir / name
+        if (
+            not MUSIC_NAME.match(name)
+            or Path(name).suffix.lower() not in MUSIC_TYPES
+            or path.resolve().parent != music_dir.resolve()
+            or not path.is_file()
+        ):
+            raise HTTPException(404, "Music not found")
+        return path
+
+    def music_tracks() -> list[dict]:
+        if not music_dir.is_dir():
+            return []
+        tracks = []
+        for path in sorted(music_dir.iterdir(), key=lambda p: p.name.lower()):
+            if path.is_file() and path.suffix.lower() in MUSIC_TYPES and MUSIC_NAME.match(path.name):
+                title = re.sub(r"[_]+", " ", path.stem).strip() or path.stem
+                tracks.append({
+                    "name": path.name,
+                    "title": title,
+                    "size": path.stat().st_size,
+                    "url": f"/live/music/{quote(path.name)}?v={int(path.stat().st_mtime)}",
+                })
+        return tracks
+
+    @app.get("/live/music/{name}")
+    def live_music_file(request: Request, name: str):
+        """One of the host's music files, for the live screen."""
+        cfg = config()
+        status, _ = live_status(request, cfg)
+        if status != "open" and not admin_viewer(request):
+            raise HTTPException(403, "The live screen is not open")
+        path = music_file(name)
+        return FileResponse(path, media_type=MUSIC_TYPES[path.suffix.lower()], headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/admin/music")
+    def list_music(request: Request):
+        guard.require(request)
+        return music_tracks()
+
+    @app.post("/admin/music", status_code=201)
+    def upload_music(request: Request, file: UploadFile = File(...)):
+        """Adds a music file (MP3, M4A, OGG, WAV, FLAC) for the live screen."""
+        guard.require(request)
+        original = Path(file.filename or "music.mp3")
+        ext = original.suffix.lower()
+        if ext not in MUSIC_TYPES:
+            raise HTTPException(415, "Choose a music file: MP3, M4A, AAC, OGG, OPUS, WAV or FLAC")
+        if len(music_tracks()) >= MAX_TRACKS:
+            raise HTTPException(409, f"There are already {MAX_TRACKS} music files; delete some first")
+        data = file.file.read(settings.max_music_bytes + 1)
+        if len(data) > settings.max_music_bytes:
+            raise HTTPException(413, f"The file is larger than {settings.max_music_bytes // (1024 * 1024)} MB")
+        if not data:
+            raise HTTPException(400, "The file is empty")
+        stem = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 ._()-]+", "", original.stem)).strip(" .") or "music"
+        stem = stem[:80]
+        music_dir.mkdir(parents=True, exist_ok=True)
+        name, n = f"{stem}{ext}", 2
+        while (music_dir / name).exists():
+            name, n = f"{stem} ({n}){ext}", n + 1
+        (music_dir / name).write_bytes(data)
+        return next(t for t in music_tracks() if t["name"] == name)
+
+    @app.delete("/admin/music/{name}", status_code=204)
+    def delete_music(request: Request, name: str):
+        guard.require(request)
+        music_file(name).unlink()
+        return Response(status_code=204)
 
     @app.post("/live/countdown", status_code=204)
     def start_countdown(request: Request, body: CountdownIn):
