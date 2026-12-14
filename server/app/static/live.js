@@ -121,8 +121,8 @@ let live = {
   layout: "mixed", size: "normal", names: true, motion: true, counter: true, countdown: true,
 };
 
-let recent = []; // the latest photos, newest first
-let pool = []; // every photo of the event (or every starred one), newest first
+let recent = []; // the latest photos (starred or not), newest first: new ones always show first
+let pool = []; // what the rotation shows: every photo of the event, or every starred one, newest first
 let byId = new Map(); // id -> photo, for everything in `pool`
 let poolKey = null;
 let poolAt = 0;
@@ -220,10 +220,12 @@ async function poll() {
       hideAll();
       return;
     }
+    // New photos show as they're taken even with "only starred" on; the rotation in between
+    // then shows only starred ones.
     const filter = live.starred_only ? "&status=starred" : "";
     const [event, photos, people] = await Promise.all([
       getJson("/event"),
-      getJson(`/photos?limit=${RECENT}${filter}`),
+      getJson(`/photos?limit=${RECENT}`),
       live.names || live.layout === "spotlight" ? getJson("/persons") : Promise.resolve(null),
     ]);
     if (people) persons = new Map(people.filter((p) => p.name).map((p) => [p.id, p]));
@@ -240,13 +242,14 @@ async function poll() {
     recent = photos;
     await updatePool(event, filter, photos);
     fresh = fresh.filter((id) => recent.some((p) => p.id === id));
-    waiting.hidden = recent.length > 0;
+    const anything = pool.length > 0 || fresh.length > 0 || (mode !== "none" && shown.length > 0);
+    waiting.hidden = anything;
     waitingTitle.textContent = live.starred_only ? "Starred photos appear here" : WAITING_TEXT;
     const layoutChanged = lastLayout !== null && lastLayout !== live.layout;
     lastLayout = live.layout;
-    const gone = (id) => !byId.has(id);
+    const gone = (id) => !byId.has(id); // deleted or hidden
     if (live.layout === "filmstrip") updateStrip();
-    if (!recent.length) {
+    if (!anything) {
       hideAll();
     } else if (fresh.length || layoutChanged || (mode === "none" && !loading) || shown.some(gone)) {
       advance(); // something new, the layout changed, or what's showing was deleted or hidden
@@ -268,26 +271,37 @@ async function poll() {
 // Every photo of the event, so the rotation reaches back to the start of the party, not just
 // the latest ones. The whole list is fetched now and then; in between, the latest photos are
 // merged in, and photos missing from the latest list (deleted or hidden) are dropped.
+async function allPhotos(filter) {
+  const all = [];
+  for (let offset = 0; offset < POOL_MAX; offset += 200) {
+    const page = await getJson(`/photos?limit=200&offset=${offset}${filter}`);
+    all.push(...page);
+    if (page.length < 200) break;
+  }
+  return all;
+}
+
 async function updatePool(event, filter, latest) {
   const key = `${event.id}|${filter}`;
-  if (key !== poolKey || Date.now() - poolAt > POOL_MS) {
-    const all = [];
-    for (let offset = 0; offset < POOL_MAX; offset += 200) {
-      const page = await getJson(`/photos?limit=200&offset=${offset}${filter}`);
-      all.push(...page);
-      if (page.length < 200) break;
-    }
-    if (key !== poolKey) deck = [];
-    pool = all;
-    poolKey = key;
+  if (filter) {
+    // Starred photos are few, and a photo can be starred or unstarred at any time:
+    // fetch them all on every poll.
+    pool = await allPhotos(filter);
+  } else if (key !== poolKey || Date.now() - poolAt > POOL_MS) {
+    pool = await allPhotos(filter);
     poolAt = Date.now();
   }
-  const latestIds = new Set(latest.map((p) => p.id));
-  const full = latest.length === RECENT;
-  const oldestLatest = full ? Math.min(...latest.map((p) => p.id)) : Infinity;
-  pool = [...latest, ...pool.filter((p) => !latestIds.has(p.id) && full && p.id < oldestLatest)];
+  if (key !== poolKey) deck = [];
+  poolKey = key;
+  if (!filter) {
+    const latestIds = new Set(latest.map((p) => p.id));
+    const full = latest.length === RECENT;
+    const oldestLatest = full ? Math.min(...latest.map((p) => p.id)) : Infinity;
+    pool = [...latest, ...pool.filter((p) => !latestIds.has(p.id) && full && p.id < oldestLatest)];
+  }
   byId = new Map(pool.map((p) => [p.id, p]));
-  deck = deck.filter((id) => byId.has(id));
+  for (const p of latest) if (!byId.has(p.id)) byId.set(p.id, p); // just-taken photos that aren't starred
+  deck = deck.filter((id) => pool.some((p) => p.id === id));
 }
 
 function shuffled(list) {
@@ -341,7 +355,12 @@ function wallWanted() {
 function advance() {
   clearTimeout(timer);
   turn++;
-  if (!recent.length) return;
+  if (!pool.length && !fresh.length) {
+    // Nothing (starred) to show: a just-taken photo had its turn.
+    hideAll();
+    waiting.hidden = false;
+    return;
+  }
   const layout = live.layout;
   if (fresh.length) {
     const id = fresh.shift();
@@ -648,7 +667,7 @@ function showPair(a, b) {
 
 function updateStrip() {
   if (live.layout !== "filmstrip") return;
-  const ids = recent.map((p) => p.id);
+  const ids = pool.slice(0, RECENT).map((p) => p.id);
   const key = ids.join(",");
   if (stripTrack.dataset.want !== key) {
     // Load the thumbnails first, then swap the whole strip, so no empty squares show.

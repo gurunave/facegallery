@@ -116,7 +116,8 @@ move between photos, and Save photo to download it. Its files are in `server/app
 Open `http://<server>:8000/live` on a TV or laptop beside the booth. Each new photo shows
 as soon as it arrives, marked "Just taken"; in between it shows photos from the whole event
 (or every starred one) in a shuffled order, each once before any repeats, so early photos come
-back too. Each photo is loaded before it appears, so frames are never empty. A QR code in the
+back too. With **Show only starred photos** on, a photo just taken still shows first, then the
+screen goes back to the starred ones. Each photo is loaded before it appears, so frames are never empty. A QR code in the
 corner opens the gallery. Hidden photos never appear.
 
 Pick how photos are shown under Admin → Live screen → Layout:
