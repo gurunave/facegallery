@@ -1033,7 +1033,149 @@ async function fillLive() {
   f.live_layout.value = c.live_layout;
   f.live_size.value = c.live_size;
   for (const key of ["live_names", "live_motion", "live_counter", "live_countdown"]) f[key].checked = c[key];
+  f.live_music.value = c.live_music;
+  f.live_music_volume.value = c.live_music_volume;
+  for (const box of $("music-songs").querySelectorAll("input")) box.checked = c.live_music_songs.includes(box.value);
+  showMusic();
+  loadMusic().catch(failed);
 }
+
+// ---- live screen music ------------------------------------------------------------------------
+
+function musicForm() {
+  return $("live-form").elements;
+}
+
+function chosenSongs() {
+  return [...$("music-songs").querySelectorAll("input:checked")].map((box) => box.value);
+}
+
+function showMusic() {
+  const f = musicForm();
+  const mode = f.live_music.value;
+  for (const el of $("live-form").querySelectorAll("[data-music]")) el.hidden = !el.dataset.music.split(" ").includes(mode);
+  $("music-volume-out").textContent = `${f.live_music_volume.value}%`;
+  if (mode !== "carols") stopPreview();
+}
+
+// One checkbox per built-in carol, from carols.js.
+$("music-songs").replaceChildren(...(window.Carols?.songs || []).map((song) => {
+  const label = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.value = song.id;
+  label.append(box, song.title);
+  return label;
+}));
+
+musicForm().live_music.addEventListener("change", showMusic);
+musicForm().live_music_volume.addEventListener("input", () => {
+  showMusic();
+  preview.player?.setVolume(Number(musicForm().live_music_volume.value) / 100);
+});
+
+// "Listen here": plays the chosen carols on this computer, to hear them before the party.
+const preview = { ctx: null, player: null };
+function stopPreview() {
+  preview.player?.stop();
+  $("music-preview").textContent = "Listen here";
+}
+$("music-preview").addEventListener("click", () => {
+  if (preview.player?.playing) { stopPreview(); return; }
+  if (!window.Carols) return;
+  preview.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+  preview.ctx.resume();
+  if (!preview.player) {
+    preview.player = window.Carols.createPlayer(preview.ctx, preview.ctx.destination);
+    preview.player.onSong = (song) => { $("music-preview").textContent = `Stop (${song.title})`; };
+  }
+  preview.player.setVolume(Number(musicForm().live_music_volume.value) / 100);
+  preview.player.start(chosenSongs());
+});
+
+function megabytes(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function loadMusic() {
+  const tracks = (await api("/admin/music")).body;
+  const list = $("music-list");
+  if (!tracks.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "No music files yet.";
+    list.replaceChildren(li);
+    return;
+  }
+  list.replaceChildren(...tracks.map((t) => {
+    const li = document.createElement("li");
+    const title = document.createElement("span");
+    title.className = "title";
+    title.textContent = t.title;
+    title.title = t.name;
+    const size = document.createElement("span");
+    size.className = "size";
+    size.textContent = megabytes(t.size);
+    const play = document.createElement("a");
+    play.className = "text-button";
+    play.href = t.url;
+    play.target = "_blank";
+    play.rel = "noopener";
+    play.textContent = "Play";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "text-button";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", async () => {
+      if (!confirm(`Delete "${t.title}"?`)) return;
+      try {
+        await api(`/admin/music/${encodeURIComponent(t.name)}`, { method: "DELETE" });
+        toast("Music deleted");
+        await loadMusic();
+      } catch (err) { failed(err); }
+    });
+    li.append(title, size, play, remove);
+    return li;
+  }));
+}
+
+async function uploadMusic(files) {
+  files = [...files];
+  if (!files.length) return;
+  const progress = $("music-progress");
+  $("music-add").disabled = true;
+  const problems = [];
+  let added = 0;
+  try {
+    for (const [i, file] of files.entries()) {
+      progress.textContent = `Adding ${i + 1} of ${files.length}…`;
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const res = await fetch("/admin/music", {
+        method: "POST",
+        headers: state.pin ? { "X-Admin-Pin": state.pin } : {},
+        body: form,
+        credentials: "same-origin",
+      });
+      if (res.status === 401) throw new SignedOut(await errorText(res));
+      if (res.ok) added += 1;
+      else problems.push(`${file.name}: ${await errorText(res)}`);
+    }
+  } catch (err) {
+    failed(err);
+  } finally {
+    $("music-add").disabled = false;
+    $("music-input").value = "";
+    progress.textContent = "";
+  }
+  let message = `${added} music file${added === 1 ? "" : "s"} added`;
+  if (problems.length) message += `. ${problems.length} couldn't be added: ${problems.slice(0, 2).join("; ")}`;
+  toast(message, problems.length > 0);
+  await loadMusic().catch(failed);
+}
+
+$("music-add").addEventListener("click", () => $("music-input").click());
+$("music-input").addEventListener("change", (e) => uploadMusic(e.target.files));
 
 $("live-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1054,6 +1196,9 @@ $("live-form").addEventListener("submit", async (e) => {
         live_motion: f.live_motion.checked,
         live_counter: f.live_counter.checked,
         live_countdown: f.live_countdown.checked,
+        live_music: f.live_music.value,
+        live_music_volume: Number(f.live_music_volume.value),
+        live_music_songs: chosenSongs(),
       },
       e.target,
     );

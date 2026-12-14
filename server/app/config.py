@@ -13,6 +13,8 @@ class Settings:
     # Faces whose detector score is below this are ignored (blurry, side-on, false positives).
     min_face_score: float = field(default_factory=lambda: float(os.getenv("FACE_MIN_SCORE", "0.6")))
     max_upload_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "20")) * 1024 * 1024)
+    # Music files the host uploads for the live screen.
+    max_music_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_MUSIC_MB", "40")) * 1024 * 1024)
     # Uploaded photos are downscaled so the longest side is at most this many pixels.
     max_image_side: int = field(default_factory=lambda: int(os.getenv("MAX_IMAGE_SIDE", "2048")))
     # When set, uploading and every change (delete, rename, hide, events) needs

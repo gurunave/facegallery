@@ -49,11 +49,12 @@ def test_hidden_photo_is_gone_even_with_its_tag(client, engine):
 
 
 def test_pages_link_tagged_scripts_that_are_kept_for_a_year(client):
-    for page in ("/", "/live"):
+    # The live page also loads carols.js (its background music).
+    for page, scripts in (("/", 2), ("/live", 3)):
         r = client.get(page)
         assert r.headers["cache-control"] == "no-cache"
         links = re.findall(r'"(/static/[^"]+\.(?:js|css)\?v=[0-9a-f]+)"', r.text)
-        assert len(links) == 2, page
+        assert len(links) == scripts, page
         for link in links:
             got = client.get(link)
             assert got.status_code == 200

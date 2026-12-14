@@ -69,6 +69,10 @@ working notes for developing and maintaining it.
   Warm Wishes (animated Christmas), plus Gold, Party, Bright, Plain; layouts (single, photo wall, mixed, Polaroid pile, side by side, filmstrip, person spotlight), photo size (normal, large, full screen),
   names, counter, countdown banner, QR to the gallery, kiosk keep-awake/fullscreen.
   Design for 1080p viewed across a room; test themes at 1920×1080.
+  Rotation: whole event (`pool`, refetched every 60 s, latest 30 merged in each poll) dealt
+  from a shuffled deck; every photo is fetched and decoded (`ready()`) before its frame shows.
+  Background music: `carols.js` (Web Audio music box, tunes as note strings; also used by the
+  admin "Listen here") or host files in `DATA_DIR/music` via `/admin/music`.
 - **Admin `/admin`**: PIN sign-in (cookie). Photos (approve/hide/star/delete, bulk, group by),
   gallery access, live screen, events, people (rename/merge/delete/zip), overview.
 - Check UI changes in a real browser at a phone size (e.g. 390×844) and a laptop size

@@ -528,6 +528,33 @@ body.filmstrip .shot { height: calc(100% - 16vh); }
   content: ""; display: inline-block; width: 0.6em; height: 0.6em; margin-right: 0.6em;
   border-radius: 50%; background: #f0a63c; animation: twinkle-soft 1.2s ease-in-out infinite;
 }
+/* What's playing, for a few seconds at the start of each song; or a request to click once,
+   when the screen's browser won't play sound until someone does. */
+.music-now {
+  position: fixed;
+  top: 2vmin; left: 2vmin;
+  z-index: 6;
+  margin: 0;
+  display: flex; align-items: center; gap: 0.6em;
+  max-width: 40vw;
+  padding: 0.55em 1.1em;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-weight: 600;
+  font-size: clamp(13px, 1.6vmin, 20px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: music-in 600ms ease both;
+}
+.music-now[hidden] { display: none; }
+.music-now svg { flex: none; width: 1.1em; height: 1.1em; fill: currentColor; }
+.music-now span { overflow: hidden; text-overflow: ellipsis; }
+.music-now.ask { background: rgba(0, 0, 0, 0.72); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5); }
+.music-now.ask svg { animation: twinkle-soft 1.4s ease-in-out infinite; }
+body:has(.offline:not([hidden])) .music-now { top: calc(4vmin + 2.6em); }
+@keyframes music-in { from { opacity: 0; transform: translateY(-0.6em); } }
 .fullscreen {
   position: fixed;
   top: 2vmin; right: 2vmin;

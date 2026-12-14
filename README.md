@@ -114,8 +114,10 @@ move between photos, and Save photo to download it. Its files are in `server/app
 ### Live screen
 
 Open `http://<server>:8000/live` on a TV or laptop beside the booth. Each new photo shows
-as soon as it arrives, marked "Just taken"; in between it cycles through the latest 30.
-A QR code in the corner opens the gallery. Hidden photos never appear.
+as soon as it arrives, marked "Just taken"; in between it shows photos from the whole event
+(or every starred one) in a shuffled order, each once before any repeats, so early photos come
+back too. Each photo is loaded before it appears, so frames are never empty. A QR code in the
+corner opens the gallery. Hidden photos never appear.
 
 Pick how photos are shown under Admin → Live screen → Layout:
 
@@ -129,6 +131,22 @@ Pick how photos are shown under Admin → Live screen → Layout:
 **Photo size** (same place) makes the photos bigger: **Normal** keeps the title above and the
 footer below; **Large** shrinks the title and footer; **Full screen** drops the title, lets a
 single photo fill the screen and lays the names and QR code over the bottom of it.
+
+**Background music** (same place) plays through the screen's speakers:
+
+- **Christmas carols**: Jingle Bells, Deck the Halls, We Wish You a Merry Christmas and
+  Silent Night, played as a soft music box with chords (and sleigh bells). They're made in
+  the browser, so there are no files and nothing to license. Tick the ones you want (none
+  ticked plays them all) and use **Listen here** to hear them on the admin page.
+- **Your own music files**: upload MP3, M4A, OGG, WAV or FLAC files (up to 40 MB each,
+  `MAX_MUSIC_MB`); they play in a shuffled order. They're kept in `DATA_DIR/music`. Use music
+  you're allowed to play at the event.
+- **Volume** from 0 to 100%. Changes reach the screen within a few seconds.
+
+The song's name shows in the top corner for a few seconds. Browsers only play sound after
+someone clicks or presses a key on the page, so when the screen's browser blocks it, the screen
+says "Click or press a key to start the music": one click is enough. For a kiosk that starts
+by itself, start Chrome or Edge with `--autoplay-policy=no-user-gesture-required`.
 
 ### Admin PIN
 
@@ -209,6 +227,9 @@ its key in the `X-Device-Token` header (uploads and the live-screen countdown on
 | `GET` 🔒 | `/admin/stats` | Counts, last upload and disk space |
 | `GET` · `POST` | `/access` | What this visitor may see (`gallery`: open, pin, closed or expired) · enter a PIN: `{"pin": "…", "scope": "gallery"}` or `"live"` |
 | `GET` | `/live/config` | The live screen's settings and whether it needs a PIN |
+| `GET` | `/live/music/{name}` | One of the host's music files, while the live screen is open |
+| `GET`, `POST` | `/admin/music` | List or upload music files for the live screen (admin) |
+| `DELETE` | `/admin/music/{name}` | Delete a music file (admin) |
 | `POST` 🔒 | `/photos/bulk` | `{"ids": [1, 2], "action": "hide"}`; actions: hide, show, approve, star, unstar, delete |
 | `POST` 🔒📱 | `/photos` | Upload a photo (multipart field `file`); returns the faces and who they were filed under, and `device_id` for a team phone |
 | `POST` | `/team/requests` | A team phone asks for access: `{"name": "Priya", "phone": "+91 98450 12345"}`. Returns a 4-digit `code`, a `whatsapp_url` with the request written out, and the phone's secret `token` (only here) |
