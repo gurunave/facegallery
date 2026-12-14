@@ -20,6 +20,14 @@ const state = {
   people: [],
   selectedPeople: [],
   peopleEvent: null,
+  mergeEvent: null,
+  mergeMode: localStorage.getItem("fg:admin:merge-mode") === "pick" ? "pick" : "suggest",
+  pairs: [],
+  lookPeople: {},
+  pickTarget: null,
+  candidates: [],
+  candidateCount: 24,
+  picked: [],
   team: null, // id -> team phone, for "by <name>" on photos
   highlightDevice: null,
 };
@@ -157,6 +165,7 @@ const loaders = {
   live: fillLive,
   events: renderEvents,
   people: loadPeople,
+  merge: loadMerge,
 };
 
 function showTab(name) {
@@ -304,7 +313,7 @@ async function loadEvents() {
   state.events = (await api("/events")).body;
   const active = state.events.find((e) => e.active);
   $("top-event").textContent = active ? `Active event: ${active.name}` : "";
-  for (const id of ["photo-event", "people-event"]) {
+  for (const id of ["photo-event", "people-event", "merge-event"]) {
     const select = $(id);
     const keep = select.value;
     select.replaceChildren(
@@ -319,6 +328,7 @@ async function loadEvents() {
   }
   state.photoEvent = Number($("photo-event").value);
   state.peopleEvent = Number($("people-event").value);
+  state.mergeEvent = Number($("merge-event").value);
   $("zip-all").href = `/photos.zip?include_hidden=true&event=${active?.id ?? ""}`;
 }
 
@@ -1387,6 +1397,366 @@ $("people-event").addEventListener("change", () => {
   state.peopleEvent = Number($("people-event").value);
   state.selectedPeople = [];
   loadPeople().catch(failed);
+});
+
+// ---- merge faces ------------------------------------------------------------------------------------------
+// Look-alikes: pairs of people whose faces are alike, most alike first. Pick a person:
+// everyone else, most like the chosen one first. Both merge with the existing endpoint.
+
+function likeness(score) {
+  if (score >= 0.45) return ["Very likely the same", "high"];
+  if (score >= 0.35) return ["Likely the same", "mid"];
+  if (score >= 0.25) return ["Maybe", "low"];
+  return ["Not much alike", "none"];
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+// Who keeps the photos: the one with a name, else the one with more photos.
+function keeperOf(a, b) {
+  if (Boolean(a.name) !== Boolean(b.name)) return a.name ? a : b;
+  if (a.photo_count !== b.photo_count) return a.photo_count > b.photo_count ? a : b;
+  return a.id < b.id ? a : b;
+}
+
+function faceImg(src, className) {
+  const img = document.createElement("img");
+  img.src = src;
+  img.alt = "";
+  img.loading = "lazy";
+  img.className = className;
+  return img;
+}
+
+async function loadMerge() {
+  showMergeMode();
+  if (state.mergeMode === "pick") await loadPick();
+  else await loadPairs();
+}
+
+function showMergeMode() {
+  for (const b of $("merge-mode").querySelectorAll("button")) {
+    b.setAttribute("aria-pressed", String(b.dataset.mode === state.mergeMode));
+  }
+  $("merge-suggest").hidden = state.mergeMode !== "suggest";
+  $("merge-pick").hidden = state.mergeMode !== "pick";
+}
+
+$("merge-mode").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-mode]");
+  if (!b || b.dataset.mode === state.mergeMode) return;
+  state.mergeMode = b.dataset.mode;
+  localStorage.setItem("fg:admin:merge-mode", state.mergeMode);
+  loadMerge().catch(failed);
+});
+
+$("merge-event").addEventListener("change", () => {
+  state.mergeEvent = Number($("merge-event").value);
+  state.pickTarget = null;
+  state.picked = [];
+  loadMerge().catch(failed);
+});
+
+$("to-merge").addEventListener("click", (e) => {
+  e.preventDefault();
+  if (state.peopleEvent) {
+    state.mergeEvent = state.peopleEvent;
+    $("merge-event").value = String(state.peopleEvent);
+  }
+  showTab("merge");
+});
+
+async function lookAlikes(extra = {}) {
+  const params = new URLSearchParams({ event: state.mergeEvent, ...extra });
+  return (await api(`/admin/look-alikes?${params}`)).body;
+}
+
+async function mergeInto(sourceIds, keeper) {
+  for (const id of sourceIds) {
+    await api(`/persons/${id}/merge`, { method: "POST", body: { into: keeper.id } });
+  }
+}
+
+// ---- look-alike pairs
+
+async function loadPairs() {
+  const out = await lookAlikes({ limit: 30 });
+  state.lookPeople = out.people;
+  state.pairs = out.pairs;
+  renderPairs();
+}
+
+function renderPairs() {
+  const list = $("pairs");
+  if (!state.pairs.length) {
+    const li = document.createElement("li");
+    li.className = "pairs-empty";
+    const strong = document.createElement("strong");
+    strong.textContent = "No look-alikes left";
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Everyone here looks like a different person. To check someone by hand, use Pick a person.";
+    li.append(strong, p);
+    list.replaceChildren(li);
+    return;
+  }
+  list.replaceChildren(...state.pairs.map(pairCard));
+}
+
+function pairSide(p) {
+  const side = document.createElement("div");
+  side.className = "pair-side";
+  const faces = document.createElement("div");
+  faces.className = "pair-faces";
+  const [first, ...rest] = p.faces;
+  faces.append(faceImg(first || p.cover_url, "pair-face-main"));
+  if (rest.length) {
+    const small = document.createElement("div");
+    small.className = "pair-face-more";
+    small.append(...rest.map((src) => faceImg(src, "pair-face-small")));
+    faces.append(small);
+  }
+  const name = document.createElement("strong");
+  name.className = p.name ? "pair-name" : "pair-name unnamed";
+  name.textContent = personLabel(p);
+  const meta = document.createElement("a");
+  meta.className = "row-meta";
+  meta.href = `/?event=${state.mergeEvent}&person=${p.id}`;
+  meta.target = "_blank";
+  meta.rel = "noopener";
+  meta.textContent = plural(p.photo_count, "photo");
+  side.append(faces, name, meta);
+  return side;
+}
+
+function pairCard(pair) {
+  const a = state.lookPeople[pair.a];
+  const b = state.lookPeople[pair.b];
+  const li = document.createElement("li");
+  li.className = "pair";
+  const [label, level] = likeness(pair.score);
+  const middle = document.createElement("div");
+  middle.className = "pair-middle";
+  const pill = document.createElement("span");
+  pill.className = `likeness likeness-${level}`;
+  pill.textContent = label;
+  middle.append(pill);
+  const sides = document.createElement("div");
+  sides.className = "pair-sides";
+  sides.append(pairSide(a), middle, pairSide(b));
+
+  const actions = document.createElement("div");
+  actions.className = "pair-actions";
+  const leave = async (work, message) => {
+    li.classList.add("busy");
+    try {
+      await work();
+    } catch (err) {
+      li.classList.remove("busy");
+      throw err;
+    }
+    toast(message);
+    li.classList.add("leaving");
+    state.pairs = state.pairs.filter((p) => p !== pair);
+    setTimeout(() => li.remove(), 220);
+  };
+  const merge = (keeper) =>
+    leave(async () => {
+      await mergeInto([keeper === a ? b.id : a.id], keeper);
+      await loadPairs(); // merged faces change who looks like whom
+    }, `Merged into ${personLabel(keeper)}`);
+  const conflict = a.name && b.name && a.name.toLowerCase() !== b.name.toLowerCase();
+  if (conflict) {
+    actions.append(
+      button(`Same person, keep \u201c${a.name}\u201d`, "button", () => merge(a)),
+      button(`Same person, keep \u201c${b.name}\u201d`, "button", () => merge(b)),
+    );
+  } else {
+    const yes = button("Same person, merge", "button", () => merge(keeperOf(a, b)));
+    yes.dataset.key = "y";
+    actions.append(yes);
+  }
+  const no = button("Not the same", "button button-ghost", () =>
+    leave(async () => {
+      await api("/admin/look-alikes/not-same", { method: "POST", body: { a: a.id, b: b.id } });
+      if (!state.pairs.length || state.pairs.length < 2) await loadPairs();
+    }, "Got it, they're different"),
+  );
+  no.dataset.key = "n";
+  actions.append(no);
+  li.append(sides, actions);
+  return li;
+}
+
+// Y / N act on the first pair, for going through a long list quickly.
+document.addEventListener("keydown", (e) => {
+  if (state.tab !== "merge" || state.mergeMode !== "suggest") return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target.closest && e.target.closest("input, select, textarea, dialog")) return;
+  const key = e.key.toLowerCase();
+  if (key !== "y" && key !== "n") return;
+  const first = $("pairs").querySelector(".pair:not(.leaving):not(.busy)");
+  const b = first && first.querySelector(`button[data-key="${key}"]`);
+  if (b) {
+    e.preventDefault();
+    b.click();
+  }
+});
+
+// ---- pick a person
+
+async function loadPick() {
+  const params = new URLSearchParams({ include_hidden: "true", event: state.mergeEvent });
+  state.people = (await api(`/persons?${params}`)).body;
+  if (state.pickTarget && !state.people.some((p) => p.id === state.pickTarget)) state.pickTarget = null;
+  renderPickPeople();
+  await loadCandidates();
+}
+
+function renderPickPeople() {
+  const list = $("pick-people");
+  if (!state.people.length) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "No people in this event yet.";
+    list.replaceChildren(li);
+    return;
+  }
+  const sorted = [...state.people].sort(PEOPLE_SORTS.name);
+  list.replaceChildren(
+    ...sorted.map((p) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "face-pick";
+      b.setAttribute("aria-pressed", String(p.id === state.pickTarget));
+      const name = document.createElement("span");
+      name.textContent = personLabel(p);
+      b.append(faceImg(p.cover_url, ""), name);
+      b.addEventListener("click", () => {
+        state.pickTarget = p.id === state.pickTarget ? null : p.id;
+        state.picked = [];
+        state.candidateCount = 24;
+        renderPickPeople();
+        loadCandidates()
+          .then(() => { if (state.pickTarget) $("pick-panel").scrollIntoView({ behavior: "smooth", block: "start" }); })
+          .catch(failed);
+      });
+      li.append(b);
+      return li;
+    }),
+  );
+}
+
+async function loadCandidates() {
+  $("pick-panel").hidden = !state.pickTarget;
+  if (!state.pickTarget) return;
+  const out = await lookAlikes({ person: state.pickTarget, limit: 500 });
+  state.lookPeople = out.people;
+  state.candidates = out.pairs;
+  state.picked = state.picked.filter((id) => out.people[id]);
+  renderCandidates();
+}
+
+function renderCandidates() {
+  const target = state.people.find((p) => p.id === state.pickTarget);
+  if (!target) return;
+  const head = $("pick-head");
+  const faces = document.createElement("div");
+  faces.className = "pair-faces";
+  faces.append(faceImg(target.cover_url, "pair-face-main"));
+  const text = document.createElement("div");
+  const h = document.createElement("h2");
+  h.textContent = personLabel(target);
+  const p = document.createElement("p");
+  p.className = "muted";
+  p.textContent = `${plural(target.photo_count, "photo")}. Who else is this? Most alike first.`;
+  text.append(h, p);
+  head.replaceChildren(faces, text);
+
+  const shown = state.candidates.slice(0, state.candidateCount);
+  const list = $("candidates");
+  if (!shown.length) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "There's nobody else in this event.";
+    list.replaceChildren(li);
+  } else {
+    list.replaceChildren(
+      ...shown.map((pair) => {
+        const c = state.lookPeople[pair.b];
+        const li = document.createElement("li");
+        const label = document.createElement("label");
+        label.className = `candidate${state.picked.includes(c.id) ? " selected" : ""}`;
+        const tick = document.createElement("input");
+        tick.type = "checkbox";
+        tick.checked = state.picked.includes(c.id);
+        tick.addEventListener("change", () => {
+          state.picked = tick.checked ? [...state.picked, c.id] : state.picked.filter((id) => id !== c.id);
+          label.classList.toggle("selected", tick.checked);
+          renderPickBar();
+        });
+        const faces = document.createElement("div");
+        faces.className = "candidate-faces";
+        faces.append(...(c.faces.length ? c.faces.slice(0, 3) : [c.cover_url]).map((src) => faceImg(src, "")));
+        const name = document.createElement("strong");
+        name.textContent = personLabel(c);
+        const [word, level] = likeness(pair.score);
+        const meta = document.createElement("span");
+        meta.className = "row-meta";
+        meta.textContent = plural(c.photo_count, "photo");
+        const pill = document.createElement("span");
+        pill.className = `likeness likeness-${level}`;
+        pill.textContent = word;
+        label.append(tick, faces, name, meta, pill);
+        li.append(label);
+        return li;
+      }),
+    );
+  }
+  $("candidates-more").hidden = state.candidates.length <= state.candidateCount;
+  renderPickBar();
+}
+
+function renderPickBar() {
+  const target = state.people.find((p) => p.id === state.pickTarget);
+  $("pick-bar").hidden = !target || !state.picked.length;
+  if (!target || !state.picked.length) return;
+  $("pick-text").textContent = `${plural(state.picked.length, "person")} ticked`;
+  $("pick-go").textContent = `Merge into ${personLabel(target)}`;
+}
+
+$("candidates-more").addEventListener("click", () => {
+  state.candidateCount += 48;
+  renderCandidates();
+});
+$("pick-clear").addEventListener("click", () => {
+  state.picked = [];
+  renderCandidates();
+});
+$("pick-go").addEventListener("click", async () => {
+  const target = state.people.find((p) => p.id === state.pickTarget);
+  if (!target || !state.picked.length) return;
+  // A named person merged into an unnamed one would hand over their name: ask first if names differ.
+  const names = state.picked.map((id) => state.lookPeople[id]?.name).filter(Boolean);
+  const other = names.find((n) => !target.name || n.toLowerCase() !== target.name.toLowerCase());
+  if (target.name && other) {
+    const ok = await confirmAction(
+      `Merge into ${target.name}?`,
+      `${other} is named differently. After merging, everyone is called ${target.name}.`,
+      "Merge",
+    );
+    if (!ok) return;
+  }
+  try {
+    const count = state.picked.length;
+    await mergeInto(state.picked, target);
+    state.picked = [];
+    toast(`Merged ${plural(count, "person")} into ${personLabel(target)}`);
+    await loadPick();
+  } catch (err) { failed(err); }
 });
 
 start();

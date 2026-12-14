@@ -27,7 +27,7 @@ working notes for developing and maintaining it.
 | Path | What |
 | --- | --- |
 | `server/app/main.py` | FastAPI app factory `create_app()`: every route, Pydantic models, HTML pages (`/`, `/live`, `/admin`), QR codes, zips, OG tags |
-| `server/app/store.py` | SQLite store (tables: events, photos, persons, faces, sequences, settings, name_suggestions). Schema migrations happen in code on startup |
+| `server/app/store.py` | SQLite store (tables: events, photos, persons, faces, sequences, settings, name_suggestions, devices, not_same). Schema migrations happen in code on startup |
 | `server/app/faces.py` | InsightFace wrapper (`buffalo_l`: SCRFD + ArcFace, 512-d embeddings) |
 | `server/app/grouping.py` | Match a face to a person by cosine similarity with each person's mean embedding (`FACE_MATCH_THRESHOLD`) |
 | `server/app/auth.py` | Admin PIN (`X-Admin-Pin` header / admin cookie), lockout after 10 wrong PINs per device in 5 min |
@@ -74,7 +74,9 @@ working notes for developing and maintaining it.
   Background music: `carols.js` (Web Audio music box, tunes as note strings; also used by the
   admin "Listen here") or host files in `DATA_DIR/music` via `/admin/music`.
 - **Admin `/admin`**: PIN sign-in (cookie). Photos (approve/hide/star/delete, bulk, group by),
-  gallery access, live screen, events, people (rename/merge/delete/zip), overview.
+  gallery access, live screen, events, people (rename/merge/delete/zip), merge faces, overview.
+  Merge faces (`/admin/look-alikes`): cosine similarity of people's mean embeddings; pairs
+  from half of `FACE_MATCH_THRESHOLD` up, minus the `not_same` table (carried over on merge).
 - Check UI changes in a real browser at a phone size (e.g. 390×844) and a laptop size
   (1440×900); Playwright works well for screenshots.
 

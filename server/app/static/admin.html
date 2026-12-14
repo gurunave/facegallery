@@ -41,6 +41,7 @@
         <button type="button" data-tab="live">Live screen</button>
         <button type="button" data-tab="events">Events</button>
         <button type="button" data-tab="people">People</button>
+        <button type="button" data-tab="merge">Merge faces</button>
       </nav>
       <button type="button" class="text-button" id="signout">Sign out</button>
     </header>
@@ -407,8 +408,46 @@
         <p class="muted">Guests typed these for their own face. Approve to show the name in the gallery.</p>
         <ul class="rows" id="suggestions"></ul>
       </div>
-      <p class="muted">Tick two or more people who are the same person to merge them.</p>
+      <p class="muted">Tick two or more people who are the same person to merge them, or let <a href="#merge" id="to-merge">Merge faces</a> find look-alikes for you.</p>
       <ul class="people-grid" id="people-grid"></ul>
+    </section>
+
+    <!-- merge faces -->
+    <section class="panel" data-panel="merge" hidden>
+      <div class="toolbar">
+        <label class="field compact">
+          <span>Event</span>
+          <select id="merge-event"></select>
+        </label>
+        <div class="segmented" role="group" aria-label="How to find them" id="merge-mode">
+          <button type="button" data-mode="suggest" aria-pressed="true">Look-alikes</button>
+          <button type="button" data-mode="pick" aria-pressed="false">Pick a person</button>
+        </div>
+      </div>
+
+      <div id="merge-suggest">
+        <p class="muted">
+          The same person sometimes ends up as two people, for example with glasses on and off.
+          These pairs look alike: merge them, and all their photos are together.
+          <span class="keys">Keys: <kbd>Y</kbd> same person, <kbd>N</kbd> not the same.</span>
+        </p>
+        <ul class="pairs" id="pairs"></ul>
+      </div>
+
+      <div id="merge-pick" hidden>
+        <p class="muted">Tap someone to see who looks most like them, then tick the ones who are the same person.</p>
+        <ul class="face-picker" id="pick-people"></ul>
+        <div class="card pick-panel" id="pick-panel" hidden>
+          <div class="pick-head" id="pick-head"></div>
+          <ul class="candidates" id="candidates"></ul>
+          <button type="button" class="text-button" id="candidates-more" hidden>Show more</button>
+          <div class="pick-bar" id="pick-bar" hidden>
+            <span id="pick-text"></span>
+            <button type="button" class="button" id="pick-go"></button>
+            <button type="button" class="text-button" id="pick-clear">Clear</button>
+          </div>
+        </div>
+      </div>
     </section>
   </div>
 

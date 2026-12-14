@@ -186,6 +186,26 @@ class MergeIn(BaseModel):
     into: int = Field(description="The person who keeps all the faces")
 
 
+class LookAlike(PersonOut):
+    faces: list[str] = Field(description="Up to 4 face thumbnails, clearest first")
+
+
+class LookAlikePair(BaseModel):
+    a: int
+    b: int
+    score: float = Field(description="How alike the two look, 0 to 1")
+
+
+class LookAlikesOut(BaseModel):
+    people: dict[int, LookAlike]
+    pairs: list[LookAlikePair]
+
+
+class NotSameIn(BaseModel):
+    a: int
+    b: int
+
+
 class FaceMove(BaseModel):
     person_id: int | None = Field(description="Who the face is; null for someone new")
 
@@ -1372,6 +1392,69 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             raise HTTPException(400, "Those people are in different events")
         store.merge_persons(person_id, body.into)
         return person_out(store.get_person(body.into))
+
+    @app.get("/admin/look-alikes", response_model=LookAlikesOut)
+    def look_alikes(
+        request: Request,
+        event: int | None = None,
+        person: int | None = None,
+        limit: int = Query(30, ge=1, le=500),
+    ):
+        """People who may be the same person, most alike first, for the Merge faces page.
+
+        With person: everyone else in the event, most like that person first.
+        Without: pairs that look alike enough to be worth a look, leaving out
+        pairs the host already said are not the same.
+        """
+        guard.require(request)
+        event_id = event_or_active(event)
+        rows = {r["id"]: r for r in store.list_persons(event_id, include_hidden=True)}
+        ids, centroids = store.centroids(event_id)
+        keep = [i for i, pid in enumerate(ids) if pid in rows]
+        ids = [ids[i] for i in keep]
+        if person is not None and person not in rows:
+            raise HTTPException(404, "Person not found")
+        pairs: list[tuple[float, int, int]] = []
+        if len(ids) > 1:
+            sims = centroids[keep] @ centroids[keep].T
+            if person is not None:
+                i = ids.index(person)
+                pairs = [(float(sims[i, j]), person, ids[j]) for j in range(len(ids)) if j != i]
+            else:
+                floor = settings.match_threshold * 0.5
+                dismissed = store.not_same_pairs(event_id)
+                iu, ju = np.triu_indices(len(ids), k=1)
+                for i, j in zip(iu.tolist(), ju.tolist()):
+                    score = float(sims[i, j])
+                    a, b = min(ids[i], ids[j]), max(ids[i], ids[j])
+                    if score >= floor and (a, b) not in dismissed:
+                        pairs.append((score, a, b))
+        pairs.sort(key=lambda t: -t[0])
+        pairs = pairs[:limit]
+        wanted = {pid for _, a, b in pairs for pid in (a, b)}
+        people = {
+            pid: LookAlike(
+                **person_out(rows[pid]).model_dump(),
+                faces=[f"/faces/{f['id']}/thumb?v={file_version(f['filename'])}" for f in store.sample_faces(pid)],
+            )
+            for pid in wanted
+        }
+        return LookAlikesOut(
+            people=people,
+            pairs=[LookAlikePair(a=a, b=b, score=round(max(0.0, score), 3)) for score, a, b in pairs],
+        )
+
+    @app.post("/admin/look-alikes/not-same", status_code=204)
+    def not_same(request: Request, body: NotSameIn):
+        """The host says these two are different people: stop suggesting them."""
+        guard.require(request)
+        if body.a == body.b:
+            raise HTTPException(400, "Choose two different people")
+        ea, eb = store.person_event(body.a), store.person_event(body.b)
+        if ea is None or eb is None:
+            raise HTTPException(404, "Person not found")
+        store.mark_not_same(body.a, body.b)
+        return Response(status_code=204)
 
     @app.delete("/persons/{person_id}", status_code=204)
     def delete_person(request: Request, person_id: int):
