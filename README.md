@@ -186,6 +186,12 @@ Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. F
   With a live screen PIN, the screen keeps working while the gallery is closed or locked.
 - **Events**: start, rename, switch and delete events, with a QR code, gallery link and ZIP per event.
 - **People**: rename, merge, delete, and download a person's photos as a ZIP. Sort by most or fewest photos, name, no name first, or newest first.
+- **Merge faces**: the quick way to tidy up when one person was found twice (glasses on and
+  off, a turned head). *Look-alikes* shows pairs whose faces are alike, most alike first, with
+  their clearest faces side by side: tap **Same person, merge** or **Not the same** (on a
+  laptop, press Y or N). "Not the same" pairs aren't suggested again. *Pick a person* shows
+  everyone else, most like the chosen person first: tick the ones who are the same and merge
+  them in one go. The person with a name, or with more photos, keeps the merged photos.
 - **Overview**: photo, people and storage counts, and "delete everything".
 
 Starred photos also show under "★ Highlights" in the guest gallery. The app keeps working
@@ -247,6 +253,8 @@ its key in the `X-Device-Token` header (uploads and the live-screen countdown on
 | `GET` | `/persons/{id}` | One person with all their photos |
 | `PATCH` 🔒 | `/persons/{id}` | Rename: `{"name": "Asha"}` |
 | `POST` 🔒 | `/persons/{id}/merge` | Same person found twice: `{"into": 7}` moves all their faces to 7 |
+| `GET` 🔒 | `/admin/look-alikes` | People who may be the same person: `{"people": {...}, "pairs": [{"a": 3, "b": 9, "score": 0.42}]}`, most alike first. `?person=3` lists everyone, most like 3 first; `event`, `limit` |
+| `POST` 🔒 | `/admin/look-alikes/not-same` | `{"a": 3, "b": 9}`: different people, stop suggesting them |
 | `DELETE` 🔒 | `/persons/{id}` | Delete a person and every photo they are in, group photos included |
 | `GET` | `/faces/{id}/thumb` | Square face thumbnail |
 | `PATCH` 🔒 | `/faces/{id}` | Fix who a face is: `{"person_id": 7}`, or `null` for someone new |

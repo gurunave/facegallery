@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS name_suggestions (
     created_at TEXT NOT NULL,
     UNIQUE (person_id, name)
 );
+-- Pairs of people the host said are not the same person, so the Merge faces
+-- page stops suggesting them. a < b.
+CREATE TABLE IF NOT EXISTS not_same (
+    a INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+    b INTEGER NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+    PRIMARY KEY (a, b)
+);
 -- Team members' phones: the app asks for access with a name and phone number, the
 -- admin approves it, and the phone then uploads with its own secret key.
 CREATE TABLE IF NOT EXISTS devices (
@@ -487,8 +494,37 @@ class Store:
                 ),
             )
             self.db.execute("UPDATE faces SET person_id = ? WHERE person_id = ?", (target_id, source_id))
+            # "Not the same as X" carries over to the merged person.
+            for r in self.db.execute(
+                "SELECT a, b FROM not_same WHERE a = ? OR b = ?", (source_id, source_id)
+            ).fetchall():
+                other = r["b"] if r["a"] == source_id else r["a"]
+                if other != target_id:
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO not_same (a, b) VALUES (?, ?)",
+                        (min(other, target_id), max(other, target_id)),
+                    )
             self.db.execute("DELETE FROM persons WHERE id = ?", (source_id,))
             self.db.commit()
+
+    def mark_not_same(self, a: int, b: int) -> None:
+        with self.lock:
+            self.db.execute("INSERT OR IGNORE INTO not_same (a, b) VALUES (?, ?)", (min(a, b), max(a, b)))
+            self.db.commit()
+
+    def not_same_pairs(self, event_id: int) -> set[tuple[int, int]]:
+        rows = self.db.execute(
+            "SELECT n.a, n.b FROM not_same n JOIN persons p ON p.id = n.a WHERE p.event_id = ?", (event_id,)
+        ).fetchall()
+        return {(r["a"], r["b"]) for r in rows}
+
+    def sample_faces(self, person_id: int, count: int = 4) -> list[sqlite3.Row]:
+        """A person's clearest faces (hidden photos too), for telling people apart."""
+        return self.db.execute(
+            "SELECT f.id, ph.filename FROM faces f JOIN photos ph ON ph.id = f.photo_id"
+            " WHERE f.person_id = ? ORDER BY f.score DESC, f.id LIMIT ?",
+            (person_id, count),
+        ).fetchall()
 
     def move_face(self, face_id: int, person_id: int | None) -> int:
         """File a face under another person, or a new person when person_id is None.
