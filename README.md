@@ -1,5 +1,11 @@
 # Face Gallery downloads
 
+## Christmas event build: 1.4.2 (test build)
+
+[face-gallery-1.4.2.apk](face-gallery-1.4.2.apk?raw=1): like 1.4.1 (it sends photos to the event's own server), and DSLR mode now reads new photos straight from a camera plugged into the phone with an OTG cable. Install it over 1.4.1, 1.4.0 or 1.3.0 (same key). New and not yet tried on a real camera.
+
+SHA-256: `e3d0fc73a1b1ef4118803b48eb6ee099d5a4fe470ab3a3fd1cbebc31a159b449`
+
 ## Christmas event build: 1.4.1
 
 For the Christmas celebration only: [face-gallery-1.4.1.apk](face-gallery-1.4.1.apk?raw=1). It is the same app as 1.4.0, but it sends photos to the event's own server. Install it over 1.4.0 or 1.3.0 (same key), then ask the host for access once: the event server starts with no approved phones.
