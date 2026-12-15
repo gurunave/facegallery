@@ -285,6 +285,16 @@ class BulkIn(BaseModel):
     action: Literal["hide", "show", "approve", "star", "unstar", "delete"]
 
 
+class AdminPinIn(BaseModel):
+    current: str = Field("", max_length=64)
+    new: str = Field(min_length=4, max_length=32)
+
+
+class LiveShowIn(BaseModel):
+    ids: list[int] = Field(default=[], max_length=100)
+    only: bool = Field(False, description="Keep showing just these photos until this is called again")
+
+
 class AdminConfig(BaseModel):
     """Settings changed from the web admin page, kept in the database."""
 
@@ -433,7 +443,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     settings = settings or Settings()
     engine = engine or InsightFaceEngine(settings.face_model)
     store = Store(settings.data_dir)
-    guard = PinGuard(settings.admin_pin)
+    guard = PinGuard(store.admin_pin(settings.admin_pin))
     # Each web PIN gets its own lockout, so guessing one doesn't lock the booth out.
     gallery_guard = PinGuard("")
     live_guard = PinGuard("")
@@ -453,6 +463,9 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     person_list = TypeAdapter(list[PersonOut])
     # The booth's latest countdown, for the live screen: kept in memory, it only matters for seconds.
     countdown = {"id": 0, "ends": 0.0}
+    # Photos the host picked for the live screen: shown next, or the only ones shown. In memory
+    # too: after a restart the live screen goes back to all photos.
+    picked = {"id": 0, "ids": [], "only": False}
     app.mount("/static", VersionedStatic(directory=STATIC_DIR), name="static")
 
     # ---- helpers ----------------------------------------------------------
@@ -525,7 +538,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     def admin_viewer(request: Request) -> bool:
         """An admin looking: the app with its PIN header, or the web admin page's cookie."""
-        if has_cookie(request, ADMIN_COOKIE, "admin", settings.admin_pin):
+        if has_cookie(request, ADMIN_COOKIE, "admin", guard.pin):
             return True
         return guard.required and guard.is_admin(request)
 
@@ -775,7 +788,25 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         """
         guard.require(request)
         response.set_cookie(
-            ADMIN_COOKIE, token("admin", settings.admin_pin), max_age=12 * 3600, httponly=True, samesite="strict"
+            ADMIN_COOKIE, token("admin", guard.pin), max_age=12 * 3600, httponly=True, samesite="strict"
+        )
+        response.status_code = 204
+        return response
+
+    @app.post("/admin/pin", status_code=204)
+    def change_admin_pin(request: Request, response: Response, body: AdminPinIn):
+        """Change the admin PIN. Team phones keep working (they use their own keys); other
+        signed-in admin pages have to sign in again."""
+        guard.require(request)
+        if guard.required and not guard.check(request, body.current):
+            raise HTTPException(403, "The current PIN isn't right")
+        new = body.new.strip()
+        if len(new) < 4:
+            raise HTTPException(422, "The new PIN needs at least 4 characters")
+        store.set_admin_pin(new, settings.admin_pin)
+        guard.pin = new
+        response.set_cookie(
+            ADMIN_COOKIE, token("admin", guard.pin), max_age=12 * 3600, httponly=True, samesite="strict"
         )
         response.status_code = 204
         return response
@@ -1038,6 +1069,27 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         countdown["ends"] = time.monotonic() + body.seconds
         return Response(status_code=204)
 
+    @app.get("/live/show")
+    def live_show(request: Request):
+        """What the host picked for the live screen."""
+        guard.require(request)
+        return picked
+
+    @app.post("/live/show")
+    def set_live_show(request: Request, body: LiveShowIn):
+        """Put these photos on the live screen next. With only=true the screen keeps showing
+        just these, until this is called again (an empty list goes back to all photos)."""
+        guard.require(request)
+        ids = []
+        for photo_id in dict.fromkeys(body.ids):
+            row = store.get_photo(photo_id)
+            if row is not None and not row["hidden"]:  # the screen can't show a hidden photo
+                ids.append(photo_id)
+        picked["id"] += 1
+        picked["ids"] = ids
+        picked["only"] = body.only and bool(ids)
+        return picked
+
     @app.get("/live/pulse")
     def live_pulse(request: Request):
         """Polled every second by the live screen: the booth's countdown and how many photos there are."""
@@ -1054,6 +1106,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return {
             "countdown": shot,
             "total": store.count_photos([], store.active_event_id(), False, status_filter),
+            "show": picked,
         }
 
     # ---- events ---------------------------------------------------------------

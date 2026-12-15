@@ -130,6 +130,9 @@ let deck = []; // the rotation's shuffled order; dealt from the end, reshuffled 
 let persons = new Map(); // id -> named person ({ name, cover_url, photo_count }), for captions and the spotlight
 let newestSeen = 0;
 let fresh = []; // just-arrived photo ids, oldest first
+let chosen = new Set(); // ids in `fresh` that the host picked on the admin page (not "just taken")
+let onlyIds = null; // the host's "only these photos": nothing else shows, new photos included
+let showSeen = null; // the last pick from the admin page that was acted on
 let current = null;
 let front = 0;
 let timer = null;
@@ -234,14 +237,14 @@ async function poll() {
     const firstLoad = newestSeen === 0 && !recent.length;
     for (const p of photos.slice().reverse()) {
       if (p.id > newestSeen) {
-        if (!firstLoad) fresh.push(p.id);
+        if (!firstLoad && !onlyIds) fresh.push(p.id);
         newestSeen = p.id;
         ready(previewUrl(p.id, "screen", photos)); // so it's ready the moment its turn comes
       }
     }
     recent = photos;
     await updatePool(event, filter, photos);
-    fresh = fresh.filter((id) => recent.some((p) => p.id === id));
+    fresh = fresh.filter((id) => chosen.has(id) || recent.some((p) => p.id === id));
     const anything = pool.length > 0 || fresh.length > 0 || (mode !== "none" && shown.length > 0);
     waiting.hidden = anything;
     waitingTitle.textContent = live.starred_only ? "Starred photos appear here" : WAITING_TEXT;
@@ -251,7 +254,7 @@ async function poll() {
     if (live.layout === "filmstrip") updateStrip();
     if (!anything) {
       hideAll();
-    } else if (fresh.length || layoutChanged || (mode === "none" && !loading) || shown.some(gone)) {
+    } else if (fresh.some((id) => !chosen.has(id)) || layoutChanged || (mode === "none" && !loading) || shown.some(gone)) {
       advance(); // something new, the layout changed, or what's showing was deleted or hidden
     } else if (mode === "wall") {
       refreshWall();
@@ -282,6 +285,16 @@ async function allPhotos(filter) {
 }
 
 async function updatePool(event, filter, latest) {
+  if (onlyIds) {
+    // The host picked these on the admin page: they are the whole rotation.
+    const key = `only|${[...onlyIds].join(",")}`;
+    pool = await getJson(`/photos?limit=200&ids=true&${[...onlyIds].map((id) => `id=${id}`).join("&")}`);
+    if (key !== poolKey) deck = [];
+    poolKey = key;
+    byId = new Map(pool.map((p) => [p.id, p]));
+    deck = deck.filter((id) => byId.has(id));
+    return;
+  }
   const key = `${event.id}|${filter}`;
   if (filter) {
     // Starred photos are few, and a photo can be starred or unstarred at any time:
@@ -364,8 +377,10 @@ function advance() {
   const layout = live.layout;
   if (fresh.length) {
     const id = fresh.shift();
-    if (layout === "polaroid") showPrint(id, true);
-    else showSingle(id, true);
+    // A photo the host picked stays up as long as a new one, without the "Just taken" label.
+    const justTaken = !chosen.delete(id);
+    if (layout === "polaroid") showPrint(id, justTaken);
+    else showSingle(id, justTaken);
     timer = setTimeout(advance, FRESH_MS);
     return;
   }
@@ -759,6 +774,31 @@ const countdownNum = $("countdown-num");
 let countdownSeen = null;
 let countdownTick = null;
 
+// The host picked photos on the admin page: show them next, or (only) nothing but them.
+function applyPick(show) {
+  if (!show) return;
+  const first = showSeen === null;
+  if (!first && show.id === showSeen) return;
+  showSeen = show.id;
+  // A page opened later doesn't replay an old "show next", but does keep to "only these".
+  if (first && !show.only) return;
+  const wasOnly = onlyIds !== null;
+  onlyIds = show.only ? new Set(show.ids) : null;
+  if (show.only || wasOnly) {
+    fresh = [];
+    chosen.clear();
+    poolAt = 0; // fetch the rotation again
+    poll().then(() => { if (!loading) advance(); });
+    return;
+  }
+  if (!show.ids.length) return;
+  for (const id of show.ids) chosen.add(id);
+  fresh = [...show.ids, ...fresh.filter((id) => !show.ids.includes(id))];
+  for (const id of show.ids) ready(previewUrl(id, "screen"));
+  waiting.hidden = true;
+  if (!loading) advance();
+}
+
 async function pulse() {
   if (live.status !== "open" || document.hidden) return;
   try {
@@ -767,6 +807,7 @@ async function pulse() {
       counterEl.textContent = `${data.total.toLocaleString()} ${data.total === 1 ? "smile" : "smiles"} captured`;
       counterEl.hidden = !live.counter || data.total === 0;
     }
+    applyPick(data.show);
     const c = data.countdown;
     if (countdownSeen === null) {
       countdownSeen = c ? c.id : 0; // don't replay a countdown that was already running before this page opened

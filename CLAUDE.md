@@ -80,7 +80,7 @@ working notes for developing and maintaining it.
   from a shuffled deck; every photo is fetched and decoded (`ready()`) before its frame shows.
   Background music: `carols.js` (Web Audio music box, tunes as note strings; also used by the
   admin "Listen here") or host files in `DATA_DIR/music` via `/admin/music`.
-- **Admin `/admin`**: PIN sign-in (cookie). Photos (approve/hide/star/delete, bulk, group by),
+- **Admin `/admin`**: PIN sign-in (cookie; the PIN can be changed under Gallery access, kept in the `settings` table until `ADMIN_PIN` in the env file changes). Photos (approve/hide/star/delete, bulk, group by; selected photos can be sent to the live screen: "show next" or "only these", `POST /live/show`, kept in memory and read by the screen through `/live/pulse`),
   gallery access, live screen, events, people (rename/merge/delete/zip), merge faces, overview.
   Merge faces (`/admin/look-alikes`): cosine similarity of people's mean embeddings; pairs
   from half of `FACE_MATCH_THRESHOLD` up, minus the `not_same` table (carried over on merge).

@@ -433,6 +433,7 @@ $("event-form").addEventListener("submit", async (e) => {
 
 async function loadPhotos(reset) {
   if (reset) {
+    loadLivePick();
     state.photos = [];
     state.selectedPhotos.clear();
     renderBulk();
@@ -588,6 +589,69 @@ function renderBulk() {
   $("bulkbar").hidden = n === 0;
   $("bulk-count").textContent = `${n} selected`;
 }
+
+// ---- admin PIN ----
+$("pin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const current = form.elements.current.value;
+  const next = form.elements.new.value.trim();
+  if (next !== form.elements.again.value.trim()) {
+    toast("The two new PINs don't match", true);
+    return;
+  }
+  try {
+    // The current PIN is sent in the form too, so a page left open can't change it.
+    await api("/admin/pin", { method: "POST", body: { current, new: next }, pin: current });
+    state.pin = next;
+    sessionStorage.setItem(PIN_KEY, next);
+    form.reset();
+    toast("The admin PIN is changed");
+  } catch (err) {
+    toast(err instanceof SignedOut ? "The current PIN isn't right" : err.message || "Something went wrong", true);
+  }
+});
+
+// ---- photos picked for the live screen ----
+async function loadLivePick() {
+  try {
+    const { body } = await api("/live/show");
+    renderLivePick(body);
+  } catch (err) { /* the banner is a nicety */ }
+}
+
+function renderLivePick(pick) {
+  const n = pick.only ? pick.ids.length : 0;
+  $("live-only").hidden = n === 0;
+  $("live-only-text").textContent = `The live screen is showing only ${n} picked photo${n === 1 ? "" : "s"}. New photos don't show until you go back.`;
+}
+
+$("bulkbar").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-live]");
+  if (!b) return;
+  const only = b.dataset.live === "only";
+  const ids = [...state.selectedPhotos].sort((x, y) => x - y);
+  if (ids.length > 100) {
+    toast("Pick 100 photos or fewer for the live screen", true);
+    return;
+  }
+  try {
+    const { body } = await api("/live/show", { method: "POST", body: { ids, only } });
+    renderLivePick(body);
+    const n = body.ids.length;
+    if (!n) toast("Hidden photos can't go on the live screen", true);
+    else if (only) toast(`The live screen now shows only ${n === 1 ? "this photo" : `these ${n} photos`}`);
+    else toast(`${n === 1 ? "It shows" : `${n} photos show`} on the live screen next`);
+  } catch (err) { failed(err); }
+});
+
+$("live-only-clear").addEventListener("click", async () => {
+  try {
+    const { body } = await api("/live/show", { method: "POST", body: { ids: [], only: false } });
+    renderLivePick(body);
+    toast("The live screen is back to all photos");
+  } catch (err) { failed(err); }
+});
 
 $("bulkbar").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-bulk]");

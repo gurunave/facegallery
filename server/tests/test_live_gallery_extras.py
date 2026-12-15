@@ -215,3 +215,32 @@ def test_suggestions_go_when_the_person_is_deleted(pinned, engine):
     pinned.post(f"/persons/{person}/name", json={"name": "Meera"})
     pinned.delete(f"/persons/{person}", headers=PIN)
     assert pinned.get("/admin/name-suggestions", headers=PIN).json() == []
+
+
+def test_host_picks_photos_for_the_live_screen(pinned):
+    a, b = post(pinned, (200, 10, 10)), post(pinned, (10, 200, 10))
+    assert pinned.get("/live/pulse").json()["show"] == {"id": 0, "ids": [], "only": False}
+    assert pinned.post("/live/show", json={"ids": [a["id"]]}).status_code == 401
+    # show next: unknown and hidden photos are left out, doubles too
+    pinned.patch(f"/photos/{b['id']}", json={"hidden": True}, headers=PIN)
+    r = pinned.post("/live/show", json={"ids": [a["id"], a["id"], b["id"], 999]}, headers=PIN)
+    assert r.json() == {"id": 1, "ids": [a["id"]], "only": False}
+    assert pinned.get("/live/pulse").json()["show"] == r.json()
+    # only these, then back to all photos
+    pinned.patch(f"/photos/{b['id']}", json={"hidden": False}, headers=PIN)
+    r = pinned.post("/live/show", json={"ids": [b["id"], a["id"]], "only": True}, headers=PIN)
+    assert r.json() == {"id": 2, "ids": [b["id"], a["id"]], "only": True}
+    assert pinned.get("/live/show", headers=PIN).json()["only"] is True
+    r = pinned.post("/live/show", json={"ids": [], "only": True}, headers=PIN)
+    assert r.json() == {"id": 3, "ids": [], "only": False}
+
+
+def test_live_and_admin_pages_know_about_picked_photos():
+    from app.main import STATIC_DIR
+
+    live = (STATIC_DIR / "live.js").read_text(encoding="utf8")
+    admin = (STATIC_DIR / "admin.js").read_text(encoding="utf8")
+    html = (STATIC_DIR / "admin.html").read_text(encoding="utf8")
+    assert "applyPick(data.show)" in live and "onlyIds" in live
+    assert 'data-live="next"' in html and 'data-live="only"' in html and 'id="live-only-clear"' in html
+    assert '"/live/show"' in admin

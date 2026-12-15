@@ -212,6 +212,19 @@ class Store:
         self._put_setting("admin_config", json.dumps(config))
         self._config = None
 
+    def admin_pin(self, from_settings: str) -> str:
+        """The admin PIN: the one set on the admin page, unless ADMIN_PIN in the server's
+        settings was changed after that (then that one counts again)."""
+        raw = self._setting("admin_pin")
+        if raw:
+            saved = json.loads(raw)
+            if saved.get("settings_then") == from_settings:
+                return saved["pin"]
+        return from_settings
+
+    def set_admin_pin(self, pin: str, from_settings: str) -> None:
+        self._put_setting("admin_pin", json.dumps({"pin": pin, "settings_then": from_settings}))
+
     def secret(self) -> bytes:
         """A random key made once per server, for signing access cookies."""
         with self.lock:

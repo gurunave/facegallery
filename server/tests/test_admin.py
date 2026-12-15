@@ -246,3 +246,28 @@ def test_event_links_and_qr(pinned, engine):
     assert [p["id"] for p in pinned.get(f"/photos?event={first['event_id']}").json()] == [first["id"]]
     qr = pinned.get(f"/gallery-qr.svg?event={second_event['id']}")
     assert qr.status_code == 200 and qr.headers["content-type"].startswith("image/svg")
+
+
+def test_admin_pin_can_be_changed_from_the_admin_page(tmp_path, engine):
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+
+    old, new = {"X-Admin-Pin": "2468"}, {"X-Admin-Pin": "97531"}
+    with TestClient(create_app(Settings(data_dir=tmp_path, admin_pin="2468"), engine=engine)) as c:
+        assert c.post("/admin/pin", json={"current": "2468", "new": "97531"}).status_code == 401
+        assert c.post("/admin/pin", json={"current": "0000", "new": "97531"}, headers=old).status_code == 403
+        assert c.post("/admin/pin", json={"current": "2468", "new": "12"}, headers=old).status_code == 422
+        assert c.post("/admin/pin", json={"current": "2468", "new": "97531"}, headers=old).status_code == 204
+        c.cookies.clear()
+        assert c.get("/admin/settings", headers=old).status_code == 401
+        assert c.get("/admin/settings", headers=new).status_code == 200
+    # it is still the PIN after a restart
+    with TestClient(create_app(Settings(data_dir=tmp_path, admin_pin="2468"), engine=engine)) as c:
+        assert c.get("/admin/settings", headers=old).status_code == 401
+        assert c.get("/admin/settings", headers=new).status_code == 200
+    # ... until ADMIN_PIN is changed in the server's settings: that one counts again
+    with TestClient(create_app(Settings(data_dir=tmp_path, admin_pin="1357"), engine=engine)) as c:
+        assert c.get("/admin/settings", headers=new).status_code == 401
+        assert c.get("/admin/settings", headers={"X-Admin-Pin": "1357"}).status_code == 200
