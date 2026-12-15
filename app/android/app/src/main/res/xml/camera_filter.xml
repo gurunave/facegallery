@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cameras (USB "still image" class): lets the phone offer Face Gallery when one is plugged in,
+     so it doesn't ask for permission on every plug-in. -->
+<resources>
+    <usb-device class="6" />
+</resources>

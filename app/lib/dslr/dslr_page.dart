@@ -8,6 +8,7 @@ import '../booth/upload_queue.dart';
 import '../team_session.dart';
 import '../theme.dart';
 import '../widgets/page_header.dart';
+import 'camera_link.dart';
 import 'gallery_watcher.dart';
 import 'phone_gallery.dart';
 
@@ -46,6 +47,9 @@ class DslrPageState extends State<DslrPage> {
         widget.session.api.uploadPhoto(bytes, _jpegName(item.name)),
   );
 
+  /// The camera on the USB port; not used in tests, which bring their own gallery.
+  late final CameraLink? camera = widget.gallery == null ? CameraLink() : null;
+
   GalleryAccess? _access;
   List<GalleryAlbum> _albums = const [];
   bool _leaving = false;
@@ -54,6 +58,7 @@ class DslrPageState extends State<DslrPage> {
   void initState() {
     super.initState();
     watcher.addListener(_changed);
+    camera?.addListener(_changed);
     if (widget.keepAwake) WakelockPlus.enable().ignore();
     _begin();
   }
@@ -84,6 +89,8 @@ class DslrPageState extends State<DslrPage> {
       if (mounted) setState(() => _albums = albums);
     } catch (_) {}
     await watcher.start();
+    // After the watcher: a photo copied from the camera is then seen as new.
+    await camera?.start();
   }
 
   Future<void> _chooseAlbum(String? id) async {
@@ -124,6 +131,9 @@ class DslrPageState extends State<DslrPage> {
   void dispose() {
     watcher.removeListener(_changed);
     watcher.dispose();
+    camera?.removeListener(_changed);
+    camera?.stop();
+    camera?.dispose();
     if (widget.keepAwake) WakelockPlus.disable().ignore();
     super.dispose();
   }
@@ -158,6 +168,11 @@ class DslrPageState extends State<DslrPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: _status(context),
                   ),
+                  if (camera != null && camera!.state != 'off')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                      child: _cameraCard(context),
+                    ),
                   if (_access != null && _access != GalleryAccess.none)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
@@ -183,6 +198,76 @@ class DslrPageState extends State<DslrPage> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// The camera on the USB cable: connected or not, and what it did lately.
+  Widget _cameraCard(BuildContext context) {
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final c = camera!;
+    final lines = c.log.length > 6 ? c.log.sublist(c.log.length - 6) : c.log;
+    return Material(
+      color: p.paper,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: p.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  c.connected ? Icons.usb_rounded : Icons.usb_off_rounded,
+                  color: c.connected ? p.eucalyptus : p.lichen,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        c.connected
+                            ? 'Camera on the cable'
+                            : 'Camera on the cable: not connected',
+                        style: t.titleMedium,
+                      ),
+                      if (c.message.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            c.message,
+                            style: t.bodyMedium?.copyWith(color: p.lichen),
+                          ),
+                        ),
+                      if (c.saved > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '${_photos(c.saved)} copied from the camera',
+                            style: t.bodyMedium,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (lines.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  lines.join('\n'),
+                  style: t.bodySmall?.copyWith(color: p.lichen),
+                ),
+              ),
+          ],
         ),
       ),
     );

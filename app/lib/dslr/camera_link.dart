@@ -1,0 +1,62 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// A camera on the phone's USB port (OTG cable).
+///
+/// The Android side copies each new photo from the camera into the phone's
+/// gallery ("Pictures/Face Gallery"); the gallery watcher then uploads it like
+/// any other new photo. This class starts and stops that, and says how it's going.
+class CameraLink extends ChangeNotifier {
+  static const _methods = MethodChannel('facegallery/camera');
+  static const _events = EventChannel('facegallery/camera/events');
+
+  StreamSubscription<dynamic>? _sub;
+
+  /// waiting (no camera), permission, live (copies as you shoot), batch
+  /// (copies when plugged in), or off (not on Android).
+  String state = 'off';
+
+  /// One line for the person holding the phone.
+  String message = '';
+
+  /// Photos copied from the camera since the page opened.
+  int saved = 0;
+
+  /// What happened lately, newest last.
+  final List<String> log = [];
+
+  bool get connected => state == 'live' || state == 'batch';
+
+  Future<void> start() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      _sub ??= _events.receiveBroadcastStream().listen(_onEvent, onError: (_) {});
+      await _methods.invokeMethod<void>('start');
+    } catch (_) {
+      // No camera support on this phone: DSLR mode still uploads gallery photos.
+    }
+  }
+
+  void _onEvent(dynamic event) {
+    if (event is! Map) return;
+    if (event['state'] is String) state = event['state'] as String;
+    if (event['message'] is String) message = event['message'] as String;
+    if (event['saved'] is int) saved = event['saved'] as int;
+    final line = event['log'];
+    if (line is String) {
+      log.add(line);
+      if (log.length > 40) log.removeAt(0);
+    }
+    notifyListeners();
+  }
+
+  Future<void> stop() async {
+    await _sub?.cancel();
+    _sub = null;
+    try {
+      await _methods.invokeMethod<void>('stop');
+    } catch (_) {}
+  }
+}
