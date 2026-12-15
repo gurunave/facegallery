@@ -87,6 +87,7 @@ INDEXES = """
 CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
 CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
 CREATE INDEX IF NOT EXISTS photos_event ON photos(event_id);
+CREATE INDEX IF NOT EXISTS photos_hash ON photos(event_id, sha256);
 CREATE INDEX IF NOT EXISTS persons_event ON persons(event_id);
 """
 
@@ -162,6 +163,8 @@ class Store:
             self.db.execute("ALTER TABLE photos ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
         if "device_id" not in columns("photos"):  # which team phone uploaded it
             self.db.execute("ALTER TABLE photos ADD COLUMN device_id INTEGER")
+        if "sha256" not in columns("photos"):  # fingerprint of the uploaded file, to spot a photo sent twice
+            self.db.execute("ALTER TABLE photos ADD COLUMN sha256 TEXT")
         if "event_id" not in columns("persons"):
             self.db.execute("ALTER TABLE persons ADD COLUMN event_id INTEGER REFERENCES events(id)")
         with self.lock:
@@ -581,15 +584,25 @@ class Store:
         event_id: int,
         pending: bool = False,
         device_id: int | None = None,
+        sha256: str | None = None,
     ) -> int:
         """A pending photo waits, hidden, until an admin approves it."""
         photo_id = self._next_id("photos")
         self.db.execute(
             "INSERT INTO photos (id, event_id, filename, original_name, width, height, created_at, hidden, pending,"
-            " device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (photo_id, event_id, filename, original_name, width, height, _now(), int(pending), int(pending), device_id),
+            " device_id, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                photo_id, event_id, filename, original_name, width, height, _now(), int(pending), int(pending),
+                device_id, sha256,
+            ),
         )
         return photo_id
+
+    def photo_by_hash(self, event_id: int, sha256: str) -> sqlite3.Row | None:
+        """The photo in this event that was uploaded from exactly this file, if any."""
+        return self.db.execute(
+            "SELECT * FROM photos WHERE event_id = ? AND sha256 = ? ORDER BY id LIMIT 1", (event_id, sha256)
+        ).fetchone()
 
     def add_face(self, photo_id: int, person_id: int, bbox, score: float, embedding: np.ndarray) -> int:
         face_id = self._next_id("faces")

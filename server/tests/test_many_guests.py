@@ -66,3 +66,23 @@ def test_faces_of_each_photo_stay_with_that_photo(client, engine):
     listed = {p["id"]: p for p in client.get("/photos").json()}
     assert [f["id"] for f in listed[one["id"]]["faces"]] == [f["id"] for f in one["faces"]]
     assert [f["id"] for f in listed[two["id"]]["faces"]] == [f["id"] for f in two["faces"]]
+
+
+def test_the_same_photo_sent_twice_is_kept_once(client, engine):
+    engine.register(RED, [identity(1)])
+    engine.register(GREEN, [identity(2)])
+    first = upload(client, RED)
+    again = upload(client, RED)
+    assert first.status_code == 201
+    assert again.status_code == 200
+    assert again.json()["id"] == first.json()["id"]
+    assert client.get("/photos").headers["x-total-count"] == "1"
+    assert client.get("/persons").json()[0]["photo_count"] == 1
+    # a different photo is still added
+    assert upload(client, GREEN).status_code == 201
+    # and a deleted photo can be sent again
+    client.delete(f"/photos/{first.json()['id']}")
+    assert upload(client, RED).status_code == 201
+    # another event keeps its own copy
+    client.post("/events", json={"name": "Second"})
+    assert upload(client, RED).status_code == 201

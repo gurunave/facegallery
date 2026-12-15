@@ -656,10 +656,14 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             raise HTTPException(404, "Photo not found")
         return row
 
-    def read_image(file: UploadFile) -> Image.Image:
+    def read_upload(file: UploadFile) -> bytes:
         data = file.file.read(settings.max_upload_bytes + 1)
         if len(data) > settings.max_upload_bytes:
             raise HTTPException(413, f"Photo is larger than {settings.max_upload_bytes // (1024 * 1024)} MB")
+        return data
+
+    def read_image(file: UploadFile | bytes) -> Image.Image:
+        data = file if isinstance(file, bytes) else read_upload(file)
         try:
             img = Image.open(io.BytesIO(data))
             img = ImageOps.exif_transpose(img).convert("RGB")  # phone photos carry their rotation in EXIF
@@ -1110,12 +1114,23 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     # ---- photos --------------------------------------------------------------
     @app.post("/photos", response_model=PhotoOut, status_code=201)
     def upload_photo(
-        request: Request, background: BackgroundTasks, file: UploadFile = File(...), event: int | None = None
+        request: Request,
+        response: Response,
+        background: BackgroundTasks,
+        file: UploadFile = File(...),
+        event: int | None = None,
     ):
         """Upload a photo: needs the admin PIN, or an approved team phone's X-Device-Token."""
         device_id = require_uploader(request)
         event_id = event_or_active(event)
-        img = read_image(file)
+        data = read_upload(file)
+        # The same file again (a phone sending twice, a resend after a dropout): keep one.
+        digest = hashlib.sha256(data).hexdigest()
+        already = store.photo_by_hash(event_id, digest)
+        if already is not None:
+            response.status_code = 200
+            return photo_out(already)
+        img = read_image(data)
         detected = detect(img)
         pending = config().approval_required
 
@@ -1123,8 +1138,13 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         img.save(store.photo_dir / filename, "JPEG", quality=90)
         with store.lock:
             try:
+                already = store.photo_by_hash(event_id, digest)  # sent twice at the same moment
+                if already is not None:
+                    (store.photo_dir / filename).unlink(missing_ok=True)
+                    response.status_code = 200
+                    return photo_out(already)
                 photo_id = store.add_photo(
-                    filename, file.filename, img.width, img.height, event_id, pending, device_id
+                    filename, file.filename, img.width, img.height, event_id, pending, device_id, digest
                 )
                 person_ids, centroids = store.centroids(event_id)
                 matches = match_faces(
