@@ -6,11 +6,13 @@ Run from the server/ folder:
 import hashlib
 import hmac
 import io
+import json
 import secrets
 import logging
 import os
 import re
 import tempfile
+import threading
 import time
 import uuid
 import zipfile
@@ -35,7 +37,7 @@ try:  # iPhone photos (HEIC), for uploads from the admin page
     register_heif_opener()
 except ImportError:  # optional: without it, HEIC files are refused as "not an image"
     pass
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 from starlette.background import BackgroundTask
 
 from .auth import HEADER, PinGuard
@@ -81,6 +83,42 @@ STATIC_KEEP = f"public, max-age={YEAR}, immutable"
 # Fonts are linked from the CSS without a tag. They never change (a new font gets a new name).
 FONT_KEEP = "public, max-age=2592000"
 CHECK = "no-cache"
+
+
+class Answers:
+    """Lists that many guests ask for every few seconds (photos, people), worked out once and
+    reused until something in the database changes."""
+
+    def __init__(self, store: Store):
+        self.store = store
+        self.items: dict = {}
+        self.lock = threading.Lock()
+
+    def get(self, key, make):
+        """make() -> (bytes, headers). Returns (etag, bytes, headers)."""
+        version = self.store.version
+        hit = self.items.get(key)
+        if hit and hit[0] == version:
+            return hit[1]
+        with self.lock:  # one guest works it out, the others wait for that answer
+            version = self.store.version
+            hit = self.items.get(key)
+            if hit and hit[0] == version:
+                return hit[1]
+            body, headers = make()
+            answer = (f'"{hashlib.sha1(body).hexdigest()[:20]}"', body, headers)
+            if len(self.items) > 300:
+                self.items.clear()
+            self.items[key] = (version, answer)
+            return answer
+
+    def reply(self, request: Request, key, make) -> Response:
+        etag, body, headers = self.get(key, make)
+        # Browsers keep the answer and ask "still the same?": then nothing is sent again.
+        headers = {**headers, "ETag": etag, "Cache-Control": "private, no-cache"}
+        if etag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        return Response(body, media_type="application/json", headers=headers)
 
 
 def file_version(filename: str) -> str:
@@ -382,12 +420,15 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         expose_headers=["X-Total-Count", "Content-Disposition"],
     )
     app.state.store = store
+    answers = Answers(store)
+    photo_list = TypeAdapter(list[PhotoOut])
+    person_list = TypeAdapter(list[PersonOut])
     # The booth's latest countdown, for the live screen: kept in memory, it only matters for seconds.
     countdown = {"id": 0, "ends": 0.0}
     app.mount("/static", VersionedStatic(directory=STATIC_DIR), name="static")
 
     # ---- helpers ----------------------------------------------------------
-    def photo_out(row) -> PhotoOut:
+    def photo_out(row, faces=None) -> PhotoOut:
         v = file_version(row["filename"])
         return PhotoOut(
             id=row["id"],
@@ -410,7 +451,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                     score=f["score"],
                     thumb_url=f"/faces/{f['id']}/thumb?v={v}",
                 )
-                for f in store.faces_for_photo(row["id"])
+                for f in (store.faces_for_photo(row["id"]) if faces is None else faces)
             ],
         )
 
@@ -439,8 +480,13 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         )
 
     # ---- access ----------------------------------------------------------------
+    parsed: dict = {"raw": None, "config": None}
+
     def config() -> AdminConfig:
-        return AdminConfig.model_validate(store.get_config())
+        raw = store.get_config()  # the same dict until the settings are saved again
+        if raw is not parsed["raw"]:
+            parsed["config"], parsed["raw"] = AdminConfig.model_validate(raw), raw
+        return parsed["config"]
 
     def token(kind: str, pin: str) -> str:
         return hmac.new(store.secret(), f"{kind}:{pin}".encode(), hashlib.sha256).hexdigest()
@@ -979,8 +1025,12 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def active_event(request: Request, id: int | None = None):
         """The current event's name (or event id's), for the gallery's title."""
         require_view(request)
-        row = store.get_event(event_or_active(id))
-        return {"id": row["id"], "name": row["name"]}
+
+        def make():
+            row = store.get_event(event_or_active(id))
+            return json.dumps({"id": row["id"], "name": row["name"]}).encode(), {}
+
+        return answers.reply(request, ("event", id), make)
 
     @app.get("/events", response_model=list[EventOut])
     def list_events(request: Request):
@@ -1065,7 +1115,6 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     @app.get("/photos", response_model=list[PhotoOut])
     def list_photos(
         request: Request,
-        response: Response,
         limit: int = Query(50, ge=1, le=200),
         offset: int = Query(0, ge=0),
         person: list[int] = Query(default=[], description="Only photos with all of these people"),
@@ -1081,8 +1130,15 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         hidden = show_hidden(request, include_hidden or status in ("pending", "hidden"))
         event_id = event_or_active(event)
         only = id if (id or ids) else None
-        response.headers["X-Total-Count"] = str(store.count_photos(person, event_id, hidden, status, only))
-        return [photo_out(r) for r in store.list_photos(limit, offset, person, event_id, hidden, status, only)]
+
+        def make():
+            rows = store.list_photos(limit, offset, person, event_id, hidden, status, only)
+            faces = store.faces_for_photos([r["id"] for r in rows])
+            total = store.count_photos(person, event_id, hidden, status, only)
+            return photo_list.dump_json([photo_out(r, faces[r["id"]]) for r in rows]), {"X-Total-Count": str(total)}
+
+        key = ("photos", limit, offset, tuple(person), event_id, hidden, status, None if only is None else tuple(only))
+        return answers.reply(request, key, make)
 
     @app.post("/photos/bulk", status_code=204)
     def bulk_photos(request: Request, body: BulkIn):
@@ -1296,7 +1352,12 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def list_persons(request: Request, event: int | None = None, include_hidden: bool = False):
         require_view(request)
         hidden = show_hidden(request, include_hidden)
-        return [person_out(r) for r in store.list_persons(event_or_active(event), hidden)]
+        event_id = event_or_active(event)
+
+        def make():
+            return person_list.dump_json([person_out(r) for r in store.list_persons(event_id, hidden)]), {}
+
+        return answers.reply(request, ("persons", event_id, hidden), make)
 
     @app.get("/persons/{person_id}", response_model=PersonDetail)
     def get_person(

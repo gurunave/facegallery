@@ -99,6 +99,17 @@ def _blob(v: np.ndarray) -> bytes:
     return np.asarray(v, dtype=np.float32).tobytes()
 
 
+class _Conn(sqlite3.Connection):
+    """A connection that tells its store about every saved change."""
+
+    store = None
+
+    def commit(self) -> None:
+        super().commit()
+        if self.store is not None:
+            self.store.version += 1
+
+
 def _vec(b: bytes) -> np.ndarray:
     return np.frombuffer(b, dtype=np.float32)
 
@@ -114,6 +125,9 @@ class Store:
         # Requests run on a thread pool: each thread gets its own connection,
         # since one SQLite connection must not be used by two threads at once.
         self._local = threading.local()
+        # Goes up with every saved change, so answers worked out once can be reused until then.
+        self.version = 0
+        self._config: dict | None = None
         # One writer at a time keeps face grouping consistent between uploads.
         self.lock = threading.RLock()
         self.db.execute("PRAGMA journal_mode = WAL")  # readers don't wait for a writer
@@ -125,7 +139,8 @@ class Store:
     def db(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)
         if conn is None:
-            conn = sqlite3.connect(self.db_path, timeout=30)
+            conn = sqlite3.connect(self.db_path, timeout=30, factory=_Conn)
+            conn.store = self
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
             self._local.conn = conn
@@ -182,11 +197,17 @@ class Store:
         self.db.commit()
 
     def get_config(self) -> dict:
-        raw = self._setting("admin_config")
-        return json.loads(raw) if raw else {}
+        """The admin settings. Read on every request, so kept in memory: the same dict comes
+        back until they are saved again (don't change it)."""
+        config = self._config
+        if config is None:
+            raw = self._setting("admin_config")
+            config = self._config = json.loads(raw) if raw else {}
+        return config
 
     def set_config(self, config: dict) -> None:
         self._put_setting("admin_config", json.dumps(config))
+        self._config = None
 
     def secret(self) -> bytes:
         """A random key made once per server, for signing access cookies."""
@@ -660,6 +681,18 @@ class Store:
         return self.db.execute(
             "SELECT id, person_id, x1, y1, x2, y2, score FROM faces WHERE photo_id = ? ORDER BY x1", (photo_id,)
         ).fetchall()
+
+    def faces_for_photos(self, photo_ids: list[int]) -> dict[int, list[sqlite3.Row]]:
+        """The faces of many photos in one go, for photo lists."""
+        faces: dict[int, list[sqlite3.Row]] = {photo_id: [] for photo_id in photo_ids}
+        marks = ",".join("?" * len(photo_ids))
+        for row in self.db.execute(
+            f"SELECT id, photo_id, person_id, x1, y1, x2, y2, score FROM faces"
+            f" WHERE photo_id IN ({marks}) ORDER BY x1",
+            photo_ids,
+        ):
+            faces[row["photo_id"]].append(row)
+        return faces
 
     def get_face(self, face_id: int) -> sqlite3.Row | None:
         return self.db.execute(

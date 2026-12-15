@@ -181,7 +181,8 @@ function photosUrl(offset, limit = PAGE) {
 }
 
 async function getJson(url) {
-  const res = await fetch(url, { cache: "no-store" });
+  // "no-cache": always ask the server, which answers "nothing changed" when that is so.
+  const res = await fetch(url, { cache: "no-cache" });
   // The host closed or locked the gallery while it was open here.
   if (res.status === 401 || res.status === 403) checkAccess();
   if (!res.ok) throw new Error(`${res.status} ${url}`);
