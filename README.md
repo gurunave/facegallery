@@ -310,8 +310,17 @@ time. You don't need to set anything up:
 - Image addresses from the server end in a `?v=` tag. Phones keep those images, and a photo
   you hide or delete drops out of the gallery straight away, because the photo list itself is
   always fresh.
-- Photos are marked *private*, so Cloudflare never keeps a copy. The gallery PIN, a closed
-  gallery and hidden photos still apply to everyone.
+- While the gallery is open to everyone (no gallery PIN, no end date), photos are marked
+  *public*, so Cloudflare may keep a copy for a day and hand it to the next guest itself.
+  With hundreds of guests this takes most of the work off the server and the office
+  internet line. Cloudflare only does this once you add a cache rule: **Caching → Cache
+  Rules → Create rule**, *URI Path* **contains** `/preview` **or** *ends with* `/image`
+  **or** *ends with* `/thumb`, then **Eligible for cache** (leave the times on "use the
+  cache-control header"). Without the rule nothing changes.
+- With a gallery PIN or an end date, when the gallery is closed, and for hidden photos,
+  photos are marked *private*: Cloudflare never keeps a copy. A photo you hide or delete
+  after guests have seen it can stay reachable by its direct link for up to a day (and in
+  the browsers that already loaded it); to be sure, use **Caching → Purge everything**.
 - Scripts and styles get a new tag when the server is updated, so phones and Cloudflare pick
   up the new version on the next visit, with no need to clear any cache.
 - Photos are sent as small as they can be: grids get a 720 px copy and the photo viewer a

@@ -75,9 +75,13 @@ REQUEST_WINDOW = 3600  # ... per this many seconds
 # changes, so browsers (and, for scripts and styles, Cloudflare) can keep them for a long
 # time. An address without the right tag is checked with the server every time.
 YEAR = 365 * 24 * 3600
-# Photos stay "private": only the guest's own browser keeps them, never Cloudflare, so a
-# gallery PIN, a closed gallery or a hidden photo still applies to everyone else.
+# Photos stay "private" when the gallery has a PIN, an end date or is closed, and when a
+# photo is hidden: only the guest's own browser keeps them, never Cloudflare.
 IMAGE_KEEP = f"private, max-age={YEAR}, immutable"
+# A gallery open to everyone: Cloudflare may keep a photo for a day and hand it to the next
+# guest itself (it needs a cache rule for that, see the README), so hundreds of phones
+# don't all fetch it from this server.
+IMAGE_SHARE = f"public, max-age={YEAR}, s-maxage=86400, immutable"
 IMAGE_CHECK = "private, no-cache"
 STATIC_KEEP = f"public, max-age={YEAR}, immutable"
 # Fonts are linked from the CSS without a tag. They never change (a new font gets a new name).
@@ -646,10 +650,14 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             if d.score >= settings.min_face_score
         ]
 
-    def image_cache(asked: str | None, filename: str) -> str:
+    def image_cache(asked: str | None, filename: str, hidden: bool = True) -> str:
         """Keep an image for good when it was asked for with its current tag; a hidden or
         deleted photo then drops out of the photo lists, so pages stop showing it."""
-        return IMAGE_KEEP if asked and asked == file_version(filename) else IMAGE_CHECK
+        if not asked or asked != file_version(filename):
+            return IMAGE_CHECK
+        cfg = config()
+        open_to_all = cfg.gallery_open and not cfg.gallery_pin and cfg.gallery_expires_at is None
+        return IMAGE_SHARE if open_to_all and not hidden else IMAGE_KEEP
 
     def remove_photo_files(photo_id: int, filename: str) -> None:
         (store.photo_dir / filename).unlink(missing_ok=True)
@@ -1215,7 +1223,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             # download=true makes browsers save the file instead of opening it
             filename=f"face-gallery-{photo_id}.jpg" if download else None,
             content_disposition_type="attachment",
-            headers={"Cache-Control": image_cache(v, row["filename"])},
+            headers={"Cache-Control": image_cache(v, row["filename"], row["hidden"])},
         )
 
     @app.delete("/photos/{photo_id}", status_code=204)
@@ -1301,7 +1309,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return FileResponse(
             path,
             media_type="image/webp" if webp else "image/jpeg",
-            headers={"Cache-Control": image_cache(v, row["filename"]), "Vary": "Accept"},
+            headers={"Cache-Control": image_cache(v, row["filename"], row["hidden"]), "Vary": "Accept"},
         )
 
     # ---- faces ---------------------------------------------------------------
@@ -1312,7 +1320,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         if face is None or (face["hidden"] and not admin_viewer(request)):
             raise HTTPException(404, "Face not found")
         path = make_face_thumb(face, face["filename"])
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, face["filename"])})
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, face["filename"], face["hidden"])})
 
     @app.patch("/faces/{face_id}", response_model=PhotoOut)
     def move_face(request: Request, face_id: int, body: FaceMove):

@@ -53,6 +53,13 @@ working notes for developing and maintaining it.
 - Admin settings (gallery open/closed/PIN/expiry, downloads, approval mode, live screen
   on/off, PIN, speed, starred-only, theme, title, message, countdown) are rows in the
   `settings` table, edited from `/admin` via `GET/PUT /admin/settings`.
+- Many guests at once (tested with 400 simulated phones): `/photos`, `/persons` and `/event`
+  answers are built once and reused until `store.version` changes (it goes up on every
+  commit; `Answers` in `main.py`), and carry an ETag so an unchanged list is a 304. Every
+  write must go through `store.db.commit()` for that to stay correct. Photos of a gallery
+  open to everyone are `public` (`IMAGE_SHARE`) so Cloudflare can keep them (needs a cache
+  rule, see README); with a PIN, an end date or a hidden photo they stay `private`.
+  One process only: the countdown, PIN lockouts and these answers live in memory.
 - The server runs behind Cloudflare Tunnel in production with `--proxy-headers
   --forwarded-allow-ips 127.0.0.1`, so the PIN lockout sees each guest's real address.
   Keep that working when touching auth.
