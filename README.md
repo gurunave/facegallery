@@ -1,5 +1,11 @@
 # Face Gallery downloads
 
+## Christmas event build: 1.4.1
+
+For the Christmas celebration only: [face-gallery-1.4.1.apk](face-gallery-1.4.1.apk?raw=1). It is the same app as 1.4.0, but it sends photos to the event's own server. Install it over 1.4.0 or 1.3.0 (same key), then ask the host for access once: the event server starts with no approved phones.
+
+SHA-256: `306f324df5783dd53d5b02a2b9d9ad3cb55f7591ddfa4f5a9d54605d2bcf9f00`
+
 Android app for the **photo team**: Face Gallery 1.4.0, from `main` (commit bc5cdbb, PR #29).
 
 **Install:** download [face-gallery-1.4.0.apk](face-gallery-1.4.0.apk?raw=1) on an Android phone (Android 7 or later) and open it. Allow installing from your browser or file app when Android asks.
