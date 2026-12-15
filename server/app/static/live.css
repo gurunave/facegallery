@@ -702,6 +702,12 @@ body.theme-elmeasure {
     linear-gradient(135deg, #013165 0%, #004ea2 48%, #0059b8 74%, #012852 100%);
 }
 body.theme-elmeasure .snow { display: none; }
+.brand-logo { display: none; }
+body.theme-elmeasure .brand-logo {
+  display: block; position: fixed; z-index: 3; top: 3.4vmin; left: 3vw;
+  height: clamp(28px, 5.6vmin, 84px); width: auto;
+  filter: drop-shadow(0 0.3vmin 1.2vmin rgba(1, 24, 52, 0.6));
+}
 /* two big green square outlines in opposite corners, drifting very slowly */
 body.theme-elmeasure::before, body.theme-elmeasure::after {
   content: "";
