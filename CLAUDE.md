@@ -73,7 +73,7 @@ working notes for developing and maintaining it.
   suggestions (host approves).
 - **Live `/live`**: for a TV. New photos show first ("Just taken"), then cycles the latest
   ones. Themes: Attitude of Gratitude, Winter Wonderland, Silent Night, Merry & Bright,
-  Warm Wishes (animated Christmas), plus Gold, Party, Bright, Plain; layouts (single, photo wall, mixed, Polaroid pile, side by side, filmstrip, person spotlight), photo size (normal, large, full screen),
+  Warm Wishes (animated Christmas), plus Elmeasure (company blue and green, green square frames), Gold, Party, Bright, Plain; layouts (single, photo wall, mixed, Polaroid pile, side by side, filmstrip, person spotlight), photo size (normal, large, full screen),
   names, counter, countdown banner, QR to the gallery, kiosk keep-awake/fullscreen.
   Design for 1080p viewed across a room; test themes at 1920×1080.
   Rotation: whole event (`pool`, refetched every 60 s, latest 30 merged in each poll) dealt

@@ -312,7 +312,7 @@ class AdminConfig(BaseModel):
     live_interval: int = Field(7, ge=3, le=120)
     live_starred_only: bool = False
     live_theme: Literal[
-        "christmas", "frost", "starlight", "candycane", "fireside", "plain", "gold", "party", "bright"
+        "christmas", "frost", "starlight", "candycane", "fireside", "plain", "gold", "party", "bright", "elmeasure"
     ] = "christmas"
     live_title: str = Field("", max_length=120)
     live_message: str = Field("", max_length=200)

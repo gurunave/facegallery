@@ -98,6 +98,16 @@ const THEMES = {
     ],
   },
   plain: { kicker: "", title: "Attitude of <em>Gratitude</em>", lines: ["Thank you for being here", "Every smile counts"] },
+  elmeasure: {
+    kicker: "Powering today · Preserving tomorrow",
+    title: "Team <em>Elmeasure</em>",
+    lines: [
+      "Thank you for being part of the team",
+      "Good energy, great people",
+      "Every smile powers us",
+      "Here's to all of us",
+    ],
+  },
   gold: {
     kicker: "Welcome",
     title: "A night to <em>remember</em>",

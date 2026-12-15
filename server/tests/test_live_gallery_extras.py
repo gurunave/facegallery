@@ -54,7 +54,8 @@ def test_christmas_tv_themes_are_saved_and_offered_everywhere(pinned):
     in_live = set(re.findall(r"^  ([a-z]+): \{", (static / "live.js").read_text(), re.M))
     assert {"frost", "starlight", "candycane", "fireside"} <= allowed
     assert allowed == in_admin == in_live
-    for theme in ["frost", "starlight", "candycane", "fireside"]:
+    assert "elmeasure" in allowed and "body.theme-elmeasure" in (static / "live.css").read_text(encoding="utf8")
+    for theme in ["frost", "starlight", "candycane", "fireside", "elmeasure"]:
         configure(pinned, live_theme=theme)
         assert pinned.get("/live/config").json()["theme"] == theme
 
