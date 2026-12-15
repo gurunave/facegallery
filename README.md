@@ -231,6 +231,8 @@ its key in the `X-Device-Token` header (uploads and the live-screen countdown on
 | `GET` | `/admin` | 204 when the `X-Admin-Pin` header is right, else 401. A browser without the header gets the admin page |
 | `POST` 🔒 · `DELETE` | `/admin/session` | Sign the admin page in (a cookie that lets it load hidden images) · out |
 | `GET` · `PUT` 🔒 | `/admin/settings` | Gallery, live screen and approval settings · change some of them |
+| `POST` 🔒 | `/admin/pin` | Change the admin PIN (`current`, `new`). It stays changed until `ADMIN_PIN` in the server's settings is changed |
+| `GET` · `POST` 🔒 | `/live/show` | The photos picked for the live screen · put photos on it: `ids` show next; with `only: true` nothing else shows until it is called again (an empty list goes back to all photos) |
 | `GET` 🔒 | `/admin/stats` | Counts, last upload and disk space |
 | `GET` · `POST` | `/access` | What this visitor may see (`gallery`: open, pin, closed or expired) · enter a PIN: `{"pin": "…", "scope": "gallery"}` or `"live"` |
 | `GET` | `/live/config` | The live screen's settings and whether it needs a PIN |
