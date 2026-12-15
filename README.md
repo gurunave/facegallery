@@ -1,6 +1,12 @@
 # Face Gallery downloads
 
-## Christmas event build: 1.4.2 (test build)
+## Christmas event build: 1.4.3
+
+[face-gallery-1.4.3.apk](face-gallery-1.4.3.apk?raw=1): for the event's own server. DSLR mode reads new photos straight from a camera plugged into the phone with an OTG cable, and now has Pause, an alarm when the cable is out or uploads are stuck, "Send missed photos", and it removes the phone's copy after upload. Install it over 1.4.2 or earlier (same key).
+
+SHA-256: `bd21b39657eda4cae8e6e51b3116d6ff8901e8168a6146d3858fa1cc9eaf15d3`
+
+## Christmas event build: 1.4.2 (older test build)
 
 [face-gallery-1.4.2.apk](face-gallery-1.4.2.apk?raw=1): like 1.4.1 (it sends photos to the event's own server), and DSLR mode now reads new photos straight from a camera plugged into the phone with an OTG cable. Install it over 1.4.1, 1.4.0 or 1.3.0 (same key). New and not yet tried on a real camera.
 
