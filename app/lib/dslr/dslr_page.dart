@@ -45,6 +45,8 @@ class DslrPageState extends State<DslrPage> {
     every: widget.every,
     upload: (item, bytes) =>
         widget.session.api.uploadPhoto(bytes, _jpegName(item.name)),
+    // The copy made from the camera has done its job: free the phone's space.
+    onUploaded: (item) => camera?.deleteCopy(item.id),
   );
 
   /// The camera on the USB port; not used in tests, which bring their own gallery.
@@ -52,6 +54,16 @@ class DslrPageState extends State<DslrPage> {
 
   GalleryAccess? _access;
   List<GalleryAlbum> _albums = const [];
+
+  // The alarm: a beep and a buzz while the cable is out or uploads are stuck.
+  Timer? _watchdog;
+  bool _wasLive = false;
+  DateTime? _cableOutSince;
+  DateTime? _stuckSince;
+  int _uploadedBefore = 0;
+  String? _alarm;
+  bool _silenced = false;
+  DateTime? _lastBeep;
   bool _leaving = false;
 
   @override
@@ -59,12 +71,20 @@ class DslrPageState extends State<DslrPage> {
     super.initState();
     watcher.addListener(_changed);
     camera?.addListener(_changed);
+    if (camera != null) {
+      _watchdog = Timer.periodic(const Duration(seconds: 1), (_) => _watch());
+    }
     if (widget.keepAwake) WakelockPlus.enable().ignore();
     _begin();
   }
 
   void _changed() {
     if (mounted) setState(() {});
+    // Photos from the camera land in "Face Gallery" on the phone: with another
+    // folder chosen they would be missed, so watch every folder.
+    if ((camera?.connected ?? false) && watcher.albumId != null) {
+      _chooseAlbum(null);
+    }
     final lost = watcher.queue.shots.any(
       (s) =>
           s.lastError is ApiException &&
@@ -91,6 +111,100 @@ class DslrPageState extends State<DslrPage> {
     await watcher.start();
     // After the watcher: a photo copied from the camera is then seen as new.
     await camera?.start();
+  }
+
+  bool get _paused => watcher.paused;
+
+  /// Paused: nothing uploads, and photos taken meanwhile are never sent.
+  Future<void> _setPaused(bool paused) async {
+    watcher.paused = paused;
+    await camera?.setPaused(paused);
+    if (mounted) setState(() {});
+  }
+
+  /// Once a second: is the cable out, or are uploads stuck? Then beep until it's fixed.
+  void _watch() {
+    final c = camera;
+    if (c == null || !mounted) return;
+    final now = DateTime.now();
+    final q = watcher.queue;
+    if (c.state == 'live') {
+      _wasLive = true;
+      _cableOutSince = null;
+    } else if (_wasLive) {
+      _cableOutSince ??= now;
+    }
+    if (q.uploaded != _uploadedBefore || q.pending == 0 || _paused) {
+      _uploadedBefore = q.uploaded;
+      _stuckSince = null;
+    } else {
+      _stuckSince ??= now;
+    }
+    String? alarm;
+    if (!_paused &&
+        _cableOutSince != null &&
+        now.difference(_cableOutSince!) > const Duration(seconds: 10)) {
+      alarm = 'The camera cable is out. Photos are not being copied.';
+    } else if (_stuckSince != null &&
+        now.difference(_stuckSince!) > const Duration(seconds: 60)) {
+      alarm = "Photos aren't uploading. Check the phone's Wi-Fi.";
+    }
+    if (alarm == null) _silenced = false;
+    if (alarm != _alarm) setState(() => _alarm = alarm);
+    if (alarm != null &&
+        !_silenced &&
+        (_lastBeep == null ||
+            now.difference(_lastBeep!) > const Duration(seconds: 5))) {
+      _lastBeep = now;
+      c.alarm();
+    }
+  }
+
+  /// A safety net: copy photos that are on the card again, and upload them.
+  Future<void> _sendMissed() async {
+    final count = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Send photos from the card again'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              "For photos that didn't arrive. Photos the gallery already has "
+              'are not added twice.',
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 20),
+            child: const Text('The last 20 photos'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 100),
+            child: const Text('The last 100 photos'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 0),
+            child: const Text('Every photo on the card'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (count == null || !mounted) return;
+    final started = await camera?.sendAgain(count) ?? false;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          started
+              ? 'Copying from the card. Keep the camera plugged in.'
+              : 'Plug the camera in first.',
+        ),
+      ),
+    );
   }
 
   Future<void> _chooseAlbum(String? id) async {
@@ -131,6 +245,7 @@ class DslrPageState extends State<DslrPage> {
   void dispose() {
     watcher.removeListener(_changed);
     watcher.dispose();
+    _watchdog?.cancel();
     camera?.removeListener(_changed);
     camera?.stop();
     camera?.dispose();
@@ -164,16 +279,61 @@ class DslrPageState extends State<DslrPage> {
                       style: t.bodyMedium?.copyWith(color: p.lichen),
                     ),
                   ),
+                  if (_alarm != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                      child: Material(
+                        color: p.alertSoft,
+                        shape: RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
+                          child: Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded, color: p.alert),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(_alarm!, style: t.titleSmall),
+                              ),
+                              if (!_silenced)
+                                TextButton(
+                                  onPressed: () =>
+                                      setState(() => _silenced = true),
+                                  child: const Text('Silence'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: _status(context),
                   ),
+                  if (_access != null && _access != GalleryAccess.none)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      child: _paused
+                          ? FilledButton.icon(
+                              onPressed: () => _setPaused(false),
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              label: const Text('Resume uploading'),
+                            )
+                          : OutlinedButton.icon(
+                              onPressed: () => _setPaused(true),
+                              icon: const Icon(Icons.pause_rounded),
+                              label: const Text('Pause'),
+                            ),
+                    ),
                   if (camera != null && camera!.state != 'off')
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                       child: _cameraCard(context),
                     ),
-                  if (_access != null && _access != GalleryAccess.none)
+                  if (_access != null &&
+                      _access != GalleryAccess.none &&
+                      !(camera?.connected ?? false))
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                       child: _albumChoice(context),
@@ -254,6 +414,17 @@ class DslrPageState extends State<DslrPage> {
                             style: t.bodyMedium,
                           ),
                         ),
+                      if (c.connected)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Every folder on the camera is read. Each photo is '
+                            'copied to Pictures/Face Gallery on this phone, '
+                            'uploaded, then removed from the phone. It stays '
+                            'on the camera.',
+                            style: t.bodySmall?.copyWith(color: p.lichen),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -265,6 +436,15 @@ class DslrPageState extends State<DslrPage> {
                 child: Text(
                   lines.join('\n'),
                   style: t.bodySmall?.copyWith(color: p.lichen),
+                ),
+              ),
+            if (c.connected)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _sendMissed,
+                  icon: const Icon(Icons.replay_rounded),
+                  label: const Text('Send missed photos'),
                 ),
               ),
           ],
@@ -302,6 +482,14 @@ class DslrPageState extends State<DslrPage> {
         },
         child: const Text('Open settings'),
       );
+    } else if (_paused) {
+      icon = Icons.pause_circle_outline_rounded;
+      title = 'Paused';
+      detail =
+          "Photos taken now are not uploaded, also not later. "
+          '${pending > 0 ? "${_photos(pending)} from before the pause ${pending == 1 ? "goes" : "go"} when you resume. " : ""}'
+          '${watcher.passedOver > 0 ? "${_photos(watcher.passedOver)} left out so far." : ""}';
+      alert = true;
     } else if (watcher.lastError != null) {
       icon = Icons.error_outline;
       title = "The phone's photos couldn't be read";

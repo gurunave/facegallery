@@ -52,6 +52,29 @@ class CameraLink extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// While paused, photos taken on the camera are not copied, now or later.
+  Future<void> setPaused(bool paused) => _call('pause', paused);
+
+  /// Copies the newest [count] photos on the card again (all of them when 0).
+  /// False when no camera is connected.
+  Future<bool> sendAgain(int count) async =>
+      await _call('sendAgain', count) == true;
+
+  /// Deletes the phone's copy of a photo that came from the camera.
+  Future<void> deleteCopy(String galleryId) => _call('deleteCopy', galleryId);
+
+  /// A loud beep and a buzz.
+  Future<void> alarm() => _call('alarm');
+
+  Future<Object?> _call(String method, [Object? argument]) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await _methods.invokeMethod<Object?>(method, argument);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> stop() async {
     await _sub?.cancel();
     _sub = null;

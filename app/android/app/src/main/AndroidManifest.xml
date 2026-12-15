@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <!-- DSLR mode: read new photos from a camera on the USB port (OTG cable). -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+    <!-- DSLR mode: buzz when the camera cable is out or uploads are stuck. -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- The camera plugin asks for the microphone for video; the booth only takes photos. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
     <!-- usesCleartextTraffic allows a plain-http dev server; use https in production. -->

@@ -44,6 +44,40 @@ class CameraLink(private val context: Context, private val report: (Map<String, 
     private var transaction = 0
     private var saved = 0
 
+    /** While paused, photos taken are not copied, now or later. */
+    @Volatile private var paused = false
+    /** Paused while the camera was unplugged: what it took meanwhile is not sent either. */
+    @Volatile private var discardCatchUp = false
+    /** "Send missed photos": how many of the newest photos to copy again (0 = all), or null. */
+    @Volatile private var resend: Int? = null
+
+    fun setPaused(value: Boolean) {
+        paused = value
+        if (value && connection == null) discardCatchUp = true
+    }
+
+    /** Copies the newest [count] JPEGs on the card again (all of them when 0). */
+    fun sendAgain(count: Int): Boolean {
+        if (connection == null) return false
+        resend = count
+        return true
+    }
+
+    /** Deletes a photo this app copied from the camera, by its gallery id. */
+    fun deleteCopy(id: Long): Boolean {
+        val key = id.toString()
+        val copied = HashSet(prefs.getStringSet("copied", emptySet()) ?: emptySet())
+        if (!copied.remove(key)) return false
+        prefs.edit().putStringSet("copied", copied).apply()
+        return try {
+            val uri = android.content.ContentUris.withAppendedId(
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), id)
+            context.contentResolver.delete(uri, null, null) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun start() {
         if (running) return
         running = true
@@ -86,6 +120,7 @@ class CameraLink(private val context: Context, private val report: (Map<String, 
                 val device = usb.deviceList.values.firstOrNull { stillImage(it) != null }
                 if (device == null) {
                     asked = null
+                    if (paused) discardCatchUp = true
                     state("waiting", "No camera on the USB port. Plug it in with the OTG cable and switch it on.")
                     pause(1500)
                     continue
@@ -157,9 +192,13 @@ class CameraLink(private val context: Context, private val report: (Map<String, 
             remember(cameraId, known)
             prefs.edit().putBoolean("met:$cameraId", true).apply()
             log("${handles.size} files already on the card are left alone")
+        } else if (paused || discardCatchUp) {
+            val n = skip(handles, known, cameraId)
+            if (n > 0) log("$n photos taken while paused were not sent")
         } else {
             fetchNew(handles, known, cameraId)
         }
+        discardCatchUp = false
 
         val canon = device.vendorId == CANON
         var live = false
@@ -177,11 +216,20 @@ class CameraLink(private val context: Context, private val report: (Map<String, 
 
         var quiet = 0
         while (running) {
+            resend?.let { count ->
+                resend = null
+                sendAgain(count, known, cameraId)
+            }
             if (live) {
                 val added = eosEvents()
                 for (item in added) {
                     if (!known.add(item.handle.toString())) continue
-                    fetch(item.handle, item.name, item.transfer)
+                    if (paused) {
+                        if (item.transfer) op(EOS_TRANSFER_COMPLETE, intArrayOf(item.handle))
+                        log("${item.name.ifBlank { "A photo" }} not sent (paused)")
+                    } else {
+                        fetch(item.handle, item.name, item.transfer)
+                    }
                     remember(cameraId, known)
                 }
                 // Now and then, look at the card as well, in case an event was missed.
@@ -189,13 +237,13 @@ class CameraLink(private val context: Context, private val report: (Map<String, 
                 if (quiet % 16 == 15) op(EOS_KEEP_DEVICE_ON, intArrayOf())  // or it switches itself off
                 if (quiet >= 40) {
                     quiet = 0
-                    fetchNew(listHandles(), known, cameraId)
+                    if (paused) skip(listHandles(), known, cameraId) else fetchNew(listHandles(), known, cameraId)
                 }
                 pause(500)
             } else {
                 pause(3000)
                 handles = listHandles()
-                fetchNew(handles, known, cameraId)
+                if (paused) skip(handles, known, cameraId) else fetchNew(handles, known, cameraId)
             }
         }
     }
@@ -222,6 +270,35 @@ class CameraLink(private val context: Context, private val report: (Map<String, 
             out.add(b.int)
         }
         return out
+    }
+
+    /** Marks photos as dealt with, without copying them. Returns how many were new. */
+    private fun skip(handles: List<Int>, known: MutableSet<String>, cameraId: String): Int {
+        val n = handles.count { known.add(it.toString()) }
+        if (n > 0) remember(cameraId, known)
+        return n
+    }
+
+    private fun sendAgain(count: Int, known: MutableSet<String>, cameraId: String) {
+        val handles = listHandles()
+        val picked = ArrayList<Pair<Int, String>>()
+        // Newest first, until there are enough JPEGs.
+        for (handle in handles.asReversed()) {
+            if (!running || (count > 0 && picked.size >= count)) break
+            val info = op(GET_OBJECT_INFO, intArrayOf(handle), wantData = true)
+            if (info.code != OK || info.data.size <= 53) continue
+            val fileName = ptpString(info.data, 52)
+            val lower = fileName.lowercase()
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) picked.add(handle to fileName)
+        }
+        log("Sending ${picked.size} photos from the card again")
+        for ((handle, fileName) in picked.asReversed()) {
+            if (!running) return
+            known.add(handle.toString())
+            fetch(handle, fileName, false)
+        }
+        remember(cameraId, known)
+        log("Done: ${picked.size} photos sent again")
     }
 
     private fun fetchNew(handles: List<Int>, known: MutableSet<String>, cameraId: String) {
@@ -302,6 +379,10 @@ class CameraLink(private val context: Context, private val report: (Map<String, 
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
+            // Remembered, so the copy can be deleted once it is uploaded.
+            val copied = HashSet(prefs.getStringSet("copied", emptySet()) ?: emptySet())
+            copied.add(android.content.ContentUris.parseId(uri).toString())
+            prefs.edit().putStringSet("copied", copied).apply()
         } else {
             throw IOException("this needs Android 10 or newer")
         }

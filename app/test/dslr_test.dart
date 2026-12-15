@@ -97,6 +97,50 @@ void main() {
       expect(watcher.queue.uploaded, 2);
     });
 
+    test('paused: nothing uploads, and photos taken meanwhile are never sent', () async {
+      await watcher.start();
+      watcher.paused = true;
+      gallery.add('IMG_0001.JPG');
+      await watcher.check();
+      await settle();
+      expect(sent, isEmpty);
+      expect(watcher.passedOver, 1);
+      watcher.paused = false;
+      gallery.add('IMG_0002.JPG');
+      await watcher.check();
+      await settle();
+      expect(sent, ['IMG_0002.JPG']);
+    });
+
+    test('a photo waiting when paused goes after resuming', () async {
+      await watcher.start();
+      watcher.queue.held = true;
+      gallery.add('IMG_0001.JPG');
+      await watcher.check();
+      await settle();
+      expect(sent, isEmpty);
+      expect(watcher.queue.pending, 1);
+      watcher.queue.held = false;
+      await settle();
+      expect(sent, ['IMG_0001.JPG']);
+    });
+
+    test('tells when a photo is uploaded, so its copy can be removed', () async {
+      final done = <String>[];
+      final w = GalleryWatcher(
+        gallery: gallery,
+        every: const Duration(hours: 1),
+        upload: (item, bytes) async {},
+        onUploaded: (item) => done.add(item.name),
+      );
+      await w.start();
+      gallery.add('IMG_0001.JPG');
+      await w.check();
+      await settle();
+      expect(done, ['IMG_0001.JPG']);
+      w.dispose();
+    });
+
     test('sends each photo once', () async {
       await watcher.start();
       gallery.add('IMG_0001.JPG');

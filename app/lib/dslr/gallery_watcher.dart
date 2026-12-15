@@ -16,6 +16,7 @@ class GalleryWatcher extends ChangeNotifier {
   GalleryWatcher({
     required this.gallery,
     required this.upload,
+    this.onUploaded,
     this.every = const Duration(seconds: 2),
     DateTime Function()? clock,
     UploadQueue? queue,
@@ -29,9 +30,26 @@ class GalleryWatcher extends ChangeNotifier {
   /// Sends one photo to the server.
   final Future<void> Function(GalleryItem item, List<int> bytes) upload;
 
+  /// Called after a photo is uploaded, for example to delete a copy.
+  final void Function(GalleryItem item)? onUploaded;
+
   /// How often to look for new photos.
   final Duration every;
   final DateTime Function() _clock;
+
+  /// While paused, nothing is uploaded, and photos that arrive are never sent.
+  bool get paused => _paused;
+  bool _paused = false;
+  set paused(bool value) {
+    if (_paused == value) return;
+    _paused = value;
+    queue.held = value;
+    notifyListeners();
+  }
+
+  /// Photos that arrived while paused, so weren't uploaded.
+  int get passedOver => _passedOver;
+  int _passedOver = 0;
 
   late final UploadQueue queue;
 
@@ -100,7 +118,9 @@ class GalleryWatcher extends ChangeNotifier {
       // Oldest first, so photos upload in the order they were taken.
       for (final item in items.reversed) {
         if (!_seen.add(item.id)) continue;
-        if (item.isUploadable) {
+        if (_paused) {
+          _passedOver++;
+        } else if (item.isUploadable) {
           _items[item.id] = item;
           queue.add(Shot(item.id, item.added));
         } else {
@@ -127,6 +147,7 @@ class GalleryWatcher extends ChangeNotifier {
       throw ApiException(e.message, statusCode: 410);
     }
     await upload(item, bytes);
+    onUploaded?.call(item);
   }
 
   /// The file name of a photo in the queue.

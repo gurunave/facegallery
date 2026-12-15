@@ -56,6 +56,20 @@ class UploadQueue extends ChangeNotifier {
   /// Whether the last attempt couldn't reach the server.
   bool get offline => _offline;
 
+  /// While held, nothing is uploaded; waiting photos go once it is let go.
+  bool get held => _held;
+  bool _held = false;
+  set held(bool value) {
+    if (_held == value) return;
+    _held = value;
+    notifyListeners();
+    if (!value) {
+      _wake?.complete();
+      _wake = null;
+      _run();
+    }
+  }
+
   int _count(ShotStatus s) => _shots.where((x) => x.status == s).length;
 
   void add(Shot shot) {
@@ -92,7 +106,7 @@ class UploadQueue extends ChangeNotifier {
         final next = _shots
             .where((s) => s.status == ShotStatus.waiting)
             .firstOrNull;
-        if (next == null) break;
+        if (next == null || _held) break;
         next.status = ShotStatus.uploading;
         next.attempts++;
         notifyListeners();
