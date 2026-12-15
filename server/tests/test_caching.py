@@ -82,7 +82,7 @@ def test_pages_link_tagged_scripts_that_are_kept_for_a_year(client):
     # The live page also loads carols.js (its background music).
     for page, scripts in (("/", 2), ("/live", 3)):
         r = client.get(page)
-        assert r.headers["cache-control"] == "no-cache"
+        assert r.headers["cache-control"] == "private, no-cache"
         links = re.findall(r'"(/static/[^"]+\.(?:js|css)\?v=[0-9a-f]+)"', r.text)
         assert len(links) == scripts, page
         for link in links:
@@ -94,8 +94,8 @@ def test_pages_link_tagged_scripts_that_are_kept_for_a_year(client):
 
 
 def test_static_without_the_current_tag_is_checked(client):
-    assert client.get("/static/gallery.js").headers["cache-control"] == "no-cache"
-    assert client.get("/static/gallery.js?v=old").headers["cache-control"] == "no-cache"
+    assert client.get("/static/gallery.js").headers["cache-control"] == "private, no-cache"
+    assert client.get("/static/gallery.js?v=old").headers["cache-control"] == "private, no-cache"
     assert client.get("/static/fonts/Figtree.woff2").headers["cache-control"] == "public, max-age=2592000"
 
 
@@ -135,3 +135,11 @@ def test_copies_are_made_at_upload_and_removed_with_the_photo(client, engine, tm
     client.get(photo["preview_url"])  # a JPEG copy too
     assert client.delete(f"/photos/{pid}").status_code == 204
     assert not [p for p in thumbs.iterdir() if p.suffix in (".jpg", ".webp")]
+
+
+def test_answers_without_their_own_rule_are_never_kept_by_a_shared_cache(client, engine):
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED)
+    assert photo.headers["cache-control"] == "private, no-cache"
+    for url in ("/health", "/access", "/live/config", "/live/pulse", "/admin/settings", "/events", "/nothing-here"):
+        assert client.get(url).headers["cache-control"] == "private, no-cache", url

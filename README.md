@@ -316,7 +316,10 @@ time. You don't need to set anything up:
   internet line. Cloudflare only does this once you add a cache rule: **Caching → Cache
   Rules → Create rule**, *URI Path* **contains** `/preview` **or** *ends with* `/image`
   **or** *ends with* `/thumb`, then **Eligible for cache** (leave the times on "use the
-  cache-control header"). Without the rule nothing changes.
+  cache-control header"). Without the rule nothing changes. Keep the rule to those three
+  path checks: joined to a hostname check with *Or*, it would cover the whole site. Every
+  other answer from the server is marked *private* in any case, so a rule that is too wide
+  can't make Cloudflare keep a page, a list or a setting.
 - With a gallery PIN or an end date, when the gallery is closed, and for hidden photos,
   photos are marked *private*: Cloudflare never keeps a copy. A photo you hide or delete
   after guests have seen it can stay reachable by its direct link for up to a day (and in

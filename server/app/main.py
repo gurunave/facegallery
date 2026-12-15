@@ -86,7 +86,30 @@ IMAGE_CHECK = "private, no-cache"
 STATIC_KEEP = f"public, max-age={YEAR}, immutable"
 # Fonts are linked from the CSS without a tag. They never change (a new font gets a new name).
 FONT_KEEP = "public, max-age=2592000"
-CHECK = "no-cache"
+# "private" everywhere else: a Cloudflare cache rule that is set too wide must never keep a
+# page, a list or a setting and hand it to someone else.
+CHECK = "private, no-cache"
+
+
+class NeverShared:
+    """Answers that say nothing about caching (most of the API) are marked private, so no
+    cache between the server and the guest keeps them."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def marked(message):
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                if not any(name.lower() == b"cache-control" for name, _ in headers):
+                    headers.append((b"cache-control", CHECK.encode()))
+            await send(message)
+
+        await self.app(scope, receive, marked)
 
 
 class Answers:
@@ -416,6 +439,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     live_guard = PinGuard("")
 
     app = FastAPI(title="facegallery", version="0.2.0")
+    app.add_middleware(NeverShared)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
