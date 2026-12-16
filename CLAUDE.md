@@ -165,7 +165,7 @@ flutter build apk --release --dart-define=PUBLIC_URL=https://<public gallery add
   The Gradle heap is 4 GB (`app/android/gradle.properties`), so a 16 GB laptop stays
   usable while building; run `.\gradlew --stop` in `app/android` afterwards to free it.
 - **Versioning:** `version: X.Y.Z+N` in `app/pubspec.yaml`; `N` (versionCode) must
-  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key), 1.4.0+6 (DSLR mode). Keep `appVersion` in `app/lib/config.dart` in step.
+  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key), 1.4.0+6 (DSLR mode), 1.4.1+7 (same code as 1.4.0, built for the temporary server on 192.168.4.94:8090 with `--dart-define=LAN_URL=http://192.168.4.94:8090` and that server's public address; the next release for the main server needs a higher version). Keep `appVersion` in `app/lib/config.dart` in step.
 - **Publishing:** commit the APK as `face-gallery-<version>.apk` to the `downloads`
   branch and update its README. Phone link:
   `https://github.com/gurunave/facegallery/raw/downloads/face-gallery-<version>.apk`.
