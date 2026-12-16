@@ -50,14 +50,23 @@ def test_christmas_tv_themes_are_saved_and_offered_everywhere(pinned):
 
     static = Path(__file__).parent.parent / "app" / "static"
     allowed = set(typing.get_args(AdminConfig.model_fields["live_theme"].annotation))
-    in_admin = set(re.findall(r'<option value="([a-z]+)"', (static / "admin.html").read_text().split('name="live_theme"')[1].split("</select>")[0]))
-    in_live = set(re.findall(r"^  ([a-z]+): \{", (static / "live.js").read_text(), re.M))
+    in_admin = set(re.findall(r'<option value="([a-z-]+)"', (static / "admin.html").read_text().split('name="live_theme"')[1].split("</select>")[0]))
+    in_live = set(re.findall(r'^  "?([a-z-]+)"?: \{', (static / "live.js").read_text(), re.M))
     assert {"frost", "starlight", "candycane", "fireside"} <= allowed
     assert allowed == in_admin == in_live
     assert "elmeasure" in allowed and "body.theme-elmeasure" in (static / "live.css").read_text(encoding="utf8")
     assert "/static/elmeasure-logo.svg" in (static / "live.html").read_text(encoding="utf8")
     assert pinned.get("/static/elmeasure-logo.svg").headers["content-type"].startswith("image/svg")
-    for theme in ["frost", "starlight", "candycane", "fireside", "elmeasure"]:
+    # the Elmeasure Christmas looks: at least ten, each with its own styles and art
+    elx = sorted(t for t in allowed if t.startswith("elx-"))
+    elx_css = (static / "live-elx.css").read_text(encoding="utf8")
+    live_js = (static / "live.js").read_text(encoding="utf8")
+    assert len(elx) >= 10
+    for theme in elx:
+        assert f"body.theme-{theme} " in elx_css and f'"{theme}"(' in live_js
+    assert "/static/live-elx.css" in (static / "live.html").read_text(encoding="utf8")
+    assert pinned.get("/static/live-elx.css").status_code == 200
+    for theme in ["frost", "starlight", "candycane", "fireside", "elmeasure", *elx]:
         configure(pinned, live_theme=theme)
         assert pinned.get("/live/config").json()["theme"] == theme
 
@@ -72,7 +81,7 @@ def test_live_layouts_are_saved_and_offered_on_the_admin_page(pinned):
     static = Path(__file__).parent.parent / "app" / "static"
     allowed = set(typing.get_args(AdminConfig.model_fields["live_layout"].annotation))
     admin = (static / "admin.html").read_text()
-    in_admin = set(re.findall(r'<option value="([a-z]+)"', admin.split('name="live_layout"')[1].split("</select>")[0]))
+    in_admin = set(re.findall(r'<option value="([a-z-]+)"', admin.split('name="live_layout"')[1].split("</select>")[0]))
     assert {"polaroid", "pair", "filmstrip", "spotlight"} <= allowed
     assert allowed == in_admin
     live_js = (static / "live.js").read_text()
@@ -92,7 +101,7 @@ def test_live_photo_size_is_saved_and_offered_on_the_admin_page(pinned):
     static = Path(__file__).parent.parent / "app" / "static"
     allowed = set(typing.get_args(AdminConfig.model_fields["live_size"].annotation))
     admin = (static / "admin.html").read_text()
-    in_admin = set(re.findall(r'<option value="([a-z]+)"', admin.split('name="live_size"')[1].split("</select>")[0]))
+    in_admin = set(re.findall(r'<option value="([a-z-]+)"', admin.split('name="live_size"')[1].split("</select>")[0]))
     assert allowed == in_admin == {"normal", "large", "full"}
     assert pinned.get("/live/config").json()["size"] == "normal"
     for size in ["large", "full", "normal"]:

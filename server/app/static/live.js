@@ -108,6 +108,67 @@ const THEMES = {
       "Here's to all of us",
     ],
   },
+  // Elmeasure Christmas looks (live-elx.css): the company's colours, each with its own art and frame
+  "elx-snow": {
+    kicker: "Season's greetings from Elmeasure",
+    title: "Let it <em>snow</em>",
+    lines: ["Warm smiles on a winter's day", "Snowflakes fall, memories stay", "Thank you for a wonderful year", "Merry Christmas, team"],
+  },
+  "elx-lights": {
+    kicker: "Merry Christmas, team",
+    title: "Keep the wonder <em>switched on</em>",
+    lines: ["Every smile lights up the room", "Good energy, great people", "Bright moments, shared", "Thank you for lighting up the year"],
+  },
+  "elx-star": {
+    kicker: "Merry Christmas",
+    title: "Christmas, made <em>together</em>",
+    lines: ["The best moments are the ones we share", "Made by all of us, for all of us", "Thank you for a year of teamwork", "Here's to us"],
+  },
+  "elx-pine": {
+    kicker: "Season's greetings",
+    title: "Joy to the <em>team</em>",
+    lines: ["Evergreen memories in the making", "Grateful for the people beside us", "Thank you for a wonderful year", "Peace, joy and good company"],
+  },
+  "elx-baubles": {
+    kicker: "Happy holidays",
+    title: "Merry &amp; <em>bright</em>",
+    lines: ["All dressed up and smiling", "Every smile is a decoration", "Shine on, team", "Thank you for being here"],
+  },
+  "elx-gift": {
+    kicker: "From all of us, to all of us",
+    title: "The gift of <em>being together</em>",
+    lines: ["The best gifts are the people around us", "Unwrapping smiles all day", "Thank you for everything you give", "Merry Christmas, team"],
+  },
+  "elx-skyline": {
+    kicker: "Powering today · Preserving tomorrow",
+    title: "Powering a merry <em>Christmas</em>",
+    lines: ["Every smile powers us", "Lighting up the season together", "Good energy, great people", "Thank you for a bright year"],
+  },
+  "elx-circuit": {
+    kicker: "Elmeasure celebrates",
+    title: "Wired for <em>joy</em>",
+    lines: ["Great connections make great teams", "Full power, full smiles", "Good energy, great people", "Thank you for a brilliant year"],
+  },
+  "elx-white": {
+    kicker: "Merry Christmas",
+    title: "A white <em>Christmas</em>",
+    lines: ["May your days be merry and bright", "Fresh smiles, warm hearts", "Thank you for a wonderful year", "Peace and joy to you and yours"],
+  },
+  "elx-wreath": {
+    kicker: "Peace · Joy · Good energy",
+    title: "Warm wishes, <em>bright days</em>",
+    lines: ["Gathered together, grateful hearts", "Wishing you joy this season", "Thank you for a wonderful year", "Here's to all of us"],
+  },
+  "elx-candy": {
+    kicker: "Tis the season",
+    title: "Merry <em>everything</em>",
+    lines: ["Sweet moments, captured", "Smiles all around", "Joy to all, and to all a good photo", "Thank you for being here"],
+  },
+  "elx-aurora": {
+    kicker: "All is calm",
+    title: "All is <em>bright</em>",
+    lines: ["Under the same sky, together", "Wishing you peace and joy", "Thank you for lighting up the year", "Merry Christmas, team"],
+  },
   gold: {
     kicker: "Welcome",
     title: "A night to <em>remember</em>",
@@ -166,6 +227,7 @@ async function loadConfig() {
   document.body.className = document.body.className.replace(/\btheme-\S+/g, "").trim();
   const themeName = THEMES[live.theme] ? live.theme : "christmas";
   document.body.classList.add(`theme-${themeName}`);
+  document.body.classList.toggle("elx", themeName.startsWith("elx-"));
   buildFx(themeName);
   document.body.classList.toggle("motion", live.motion && !reduceMotion);
   for (const size of ["large", "full"]) document.body.classList.toggle(`size-${size}`, live.size === size);
@@ -1198,6 +1260,271 @@ const FX = {
     return out;
   },
 };
+
+// ---- Elmeasure Christmas looks ("elx-..."): the art is drawn here, in the company's colours ----
+const EL = { green: "#55ce77", mid: "#3fbf66", deep: "#29a35a", dark: "#1f8a4c", sky: "#39aaff", blue: "#1079d4", pale: "#b9f5c9" };
+const n1 = (n) => n.toFixed(1);
+const elArt = (cls, vars, svg) => fxNode(`elx-art ${cls}`, vars, svg);
+
+// a pine bough growing from the corner (0, 0) to the right and a little down
+function elBough(rand, len = 300) {
+  const needles = ["", ""];
+  let twigs = "";
+  let k = 0;
+  const branch = (x0, y0, ang, L) => {
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    twigs += `M${n1(x0)} ${n1(y0)}L${n1(x0 + cos * L)} ${n1(y0 + sin * L)}`;
+    for (let d = 4; d < L; d += 5.5) {
+      const x = x0 + cos * d, y = y0 + sin * d;
+      const n = (15 + rand() * 12) * (1 - (d / L) * 0.45);
+      for (const side of [-1, 1]) {
+        const a = ang + side * (0.5 + rand() * 0.3);
+        needles[k++ % 2] += `M${n1(x)} ${n1(y)}l${n1(Math.cos(a) * n)} ${n1(Math.sin(a) * n)}`;
+      }
+    }
+  };
+  branch(-10, -6, 0.3, len);
+  branch(len * 0.18, len * 0.05, 0.95, len * 0.42);
+  branch(len * 0.42, len * 0.13, -0.28, len * 0.38);
+  branch(len * 0.58, len * 0.18, 0.85, len * 0.3);
+  branch(len * 0.05, 0, 1.25, len * 0.3);
+  let snow = "";
+  for (let i = 0; i < 9; i++) {
+    const d = rand() * len * 0.9;
+    snow += `<circle cx="${n1(d * 0.95)}" cy="${n1(d * 0.3 - 6 + rand() * 12)}" r="${n1(2 + rand() * 2.5)}" fill="#fff" opacity=".85"/>`;
+  }
+  return `<svg viewBox="-20 -30 ${len + 50} ${Math.round(len * 0.5 + 70)}" preserveAspectRatio="xMinYMin meet">
+    <g fill="none" stroke-linecap="round">
+      <path d="${needles[0]}" stroke="${EL.dark}" stroke-width="2.6"/>
+      <path d="${twigs}" stroke="#17633a" stroke-width="3.4"/>
+      <path d="${needles[1]}" stroke="${EL.green}" stroke-width="2.1"/>
+    </g>${snow}</svg>`;
+}
+
+function elWreath(rand) {
+  let leaves = "", berries = "";
+  const tones = [EL.dark, EL.deep, EL.mid, EL.green];
+  for (let a = 0, i = 0; a < Math.PI * 2; a += 0.085, i++) {
+    const r = 74 + (rand() - 0.5) * 22;
+    const turn = (a * 180) / Math.PI + 90 + (rand() - 0.5) * 90;
+    leaves += `<ellipse cx="${n1(Math.cos(a) * r)}" cy="${n1(Math.sin(a) * r)}" rx="15" ry="5.2" fill="${tones[i % 4]}" transform="rotate(${n1(turn)} ${n1(Math.cos(a) * r)} ${n1(Math.sin(a) * r)})"/>`;
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + rand() * 0.3, r = 68 + rand() * 14;
+    berries += `<circle cx="${n1(Math.cos(a) * r)}" cy="${n1(Math.sin(a) * r)}" r="${n1(3.4 + rand() * 1.6)}" fill="${i % 3 ? "#fff" : EL.sky}"/>`;
+  }
+  return `<svg viewBox="-100 -100 200 200">${leaves}${berries}</svg>`;
+}
+
+const elStar = (fill = "url(#elx-star-fill)") => `<svg viewBox="-50 -50 100 100">
+  <defs><radialGradient id="elx-star-fill"><stop offset="0" stop-color="#eafff0"/><stop offset=".5" stop-color="${EL.green}"/><stop offset="1" stop-color="${EL.deep}"/></radialGradient></defs>
+  <path fill="${fill}" d="M0-46 10.8-14.9 43.7-14.2 17.5 5.7 27 37.2 0 18.4-27 37.2-17.5 5.7-43.7-14.2-10.8-14.9z"/></svg>`;
+
+const elBow = () => `<svg viewBox="-100 -70 200 170">
+  <path fill="${EL.deep}" d="M-6 6-50 96-26 82-14 100 6 10z"/><path fill="${EL.mid}" d="M6 6 50 96 26 82 14 100-6 10z"/>
+  <path fill="${EL.green}" d="M0 0C-30-58-98-62-92-20-88 14-40 16 0 0z"/><path fill="${EL.mid}" d="M0 0C30-58 98-62 92-20 88 14 40 16 0 0z"/>
+  <path fill="${EL.deep}" d="M0 0C-26-32-66-38-66-18-64-2-34 6 0 0z"/><path fill="${EL.dark}" d="M0 0C26-32 66-38 66-18 64-2 34 6 0 0z"/>
+  <rect x="-15" y="-15" width="30" height="30" rx="9" fill="#7be69a"/></svg>`;
+
+// a Christmas tree drawn as circuit traces with glowing nodes
+function elTree() {
+  let lines = "M100 46V286M62 286H138", nodes = "";
+  for (let i = 0; i < 8; i++) {
+    const y = 64 + i * 27, w = 16 + i * 10.5;
+    lines += `M100 ${y}H${n1(100 - w + 8)}l-8 8M100 ${y + 13}H${n1(100 + w - 8)}l8 8`;
+    nodes += `<circle cx="${n1(100 - w)}" cy="${y + 8}" r="4.2"/><circle cx="${n1(100 + w)}" cy="${y + 21}" r="4.2"/>`;
+  }
+  return `<svg viewBox="0 0 200 300" class="elx-tree">
+    <path d="${lines}" fill="none" stroke="${EL.sky}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="${EL.green}">${nodes}</g>
+    <path fill="${EL.green}" transform="translate(100 26) scale(.42)" d="M0-46 10.8-14.9 43.7-14.2 17.5 5.7 27 37.2 0 18.4-27 37.2-17.5 5.7-43.7-14.2-10.8-14.9z"/></svg>`;
+}
+
+// a snowy night skyline: offices with lit windows, and a pylon now and then
+function elSkyline(rand) {
+  let back = "", front = "", lit = "", snow = "", steel = "";
+  for (let x = -10; x < 1600; ) {
+    const w = 50 + rand() * 70, h = 70 + rand() * 110;
+    back += `M${n1(x)} 240V${n1(240 - h)}H${n1(x + w)}V240z`;
+    x += w + rand() * 26;
+  }
+  for (let x = -20, i = 0; x < 1600; i++) {
+    if (i % 6 === 3) { // a pylon
+      steel += `M${x + 4} 240L${x + 22} 96M${x + 60} 240L${x + 42} 96M${x + 22} 96H${x + 42}L${x + 32} 70z`
+        + `M${x - 10} 118H${x + 74}M${x} 142H${x + 64}M${x + 16} 142L${x + 51} 190L${x + 9} 190L${x + 48} 142M${x + 9} 190L${x + 57} 240M${x + 51} 190L${x + 7} 240`;
+      x += 90;
+      continue;
+    }
+    const w = 46 + rand() * 60, h = 44 + rand() * 96, top = 240 - h;
+    front += `M${n1(x)} 240V${n1(top)}H${n1(x + w)}V240z`;
+    snow += `<rect x="${n1(x - 2)}" y="${n1(top - 3)}" width="${n1(w + 4)}" height="6" rx="3"/>`;
+    for (let wy = top + 14; wy < 226; wy += 18) {
+      for (let wx = x + 9; wx < x + w - 12; wx += 15) {
+        if (rand() < 0.42) lit += `<rect x="${n1(wx)}" y="${n1(wy)}" width="7" height="9" fill="${rand() < 0.7 ? "#ffe2a3" : "#a8dcff"}"/>`;
+      }
+    }
+    x += w + 3 + rand() * 10;
+  }
+  return `<svg viewBox="0 0 1600 240" preserveAspectRatio="xMidYMax slice">
+    <path d="${back}" fill="#01305f" opacity=".75"/>
+    <path d="${steel}" fill="none" stroke="#7fb4e8" stroke-width="2.2" stroke-linejoin="round" opacity=".8"/>
+    <path d="${front}" fill="#011733"/>${lit}<g fill="#eaf5ff" opacity=".92">${snow}</g></svg>`;
+}
+
+const elBlades = () => `<svg viewBox="-60 -60 120 120"><g fill="#e6f1fb">
+  <path id="elx-blade" d="M0 0C4-12 5-40 1-58-4-40-4-12 0 0z"/><use href="#elx-blade" transform="rotate(120)"/><use href="#elx-blade" transform="rotate(240)"/>
+  <circle r="4.5"/></g></svg>`;
+
+function elFlakes(rand, count, max = 5) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const size = 1.4 + rand() * rand() * max;
+    out.push(fxNode("elx-flake", {
+      x: `${n1(rand() * 100)}vw`, s: `${size.toFixed(2)}vmin`,
+      t: `${n1(15 + (max - size) * 3 + rand() * 9)}s`, d: `${n1(-rand() * 34)}s`,
+      dx: `${n1((rand() - 0.5) * 16)}vw`, o: (0.4 + size / 12).toFixed(2),
+    }, svgUse("flake")));
+  }
+  return out;
+}
+
+function elTwinkles(rand, count, depth = 95) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push(fxNode("elx-twinkle", {
+      x: `${n1(rand() * 100)}vw`, y: `${n1(rand() * rand() * depth)}vh`, s: `${n1(1.5 + rand() * 2.5)}px`,
+      t: `${n1(2.5 + rand() * 4)}s`, d: `${n1(-rand() * 6)}s`,
+    }));
+  }
+  return out;
+}
+
+function elBokeh(rand, count, colours, place) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const [x, y] = place(rand, i);
+    out.push(fxNode("elx-bokeh", {
+      x: `${n1(x)}vw`, y: `${n1(y)}vh`, s: `${n1(2.5 + rand() * 7)}vmin`, c: colours[i % colours.length],
+      o: (0.16 + rand() * 0.3).toFixed(2), t: `${n1(3 + rand() * 5)}s`, d: `${n1(-rand() * 8)}s`,
+    }));
+  }
+  return out;
+}
+
+const elHang = (x, len, s, c, d, cls = "side") => fxNode(`elx-hang ${cls}`, { x, len, s, c, d });
+
+Object.assign(FX, {
+  "elx-snow"(rand) {
+    return [
+      elArt("turn", { r: "-7vmin", y: "-9vmin", w: "40vmin", o: 0.2, t: "140s" }, svgUse("flake")),
+      elArt("turn", { r: "24vmin", y: "13vmin", w: "13vmin", o: 0.26, t: "90s" }, svgUse("flake")),
+      elArt("turn side", { x: "-10vmin", y: "30vh", w: "34vmin", o: 0.16, t: "170s" }, svgUse("flake")),
+      elArt("turn", { x: "21vw", y: "1.5vmin", w: "9vmin", o: 0.22, t: "70s" }, svgUse("flake")),
+      fxNode("elx-drift", {}),
+      ...elFlakes(rand, 30),
+    ];
+  },
+  "elx-lights"(rand) {
+    const colours = [EL.green, "#ffffff", EL.sky, EL.pale];
+    let bulbs = "";
+    for (let i = 0; i < 24; i++) bulbs += `<i style="--c:${colours[i % 4]};--d:${n1(-rand() * 3.2)}s"></i>`;
+    return [
+      ...elBokeh(rand, 26, [EL.green, EL.sky, "#ffffff", "#ffe2a3"], (r) => {
+        const left = r() < 0.5;
+        return [left ? r() * 20 : 80 + r() * 20, 6 + r() * 84];
+      }),
+      fxNode("elx-wire", {}, bulbs),
+    ];
+  },
+  "elx-star"(rand) {
+    return [
+      // lights spreading down from the star, the way they fall down a tree
+      ...elBokeh(rand, 30, ["#ffd98a", "#ffe9bf", EL.green, "#ffc46b"], (r) => {
+        const down = r();
+        return [91 - down * 14 + (r() - 0.5) * (8 + down * 26), 14 + down * 78];
+      }),
+      ...elBokeh(rand, 12, ["#ffd98a", EL.sky, "#ffe9bf"], (r) => [r() * 16, 18 + r() * 70]),
+      ...elTwinkles(rand, 28, 60),
+      fxNode("elx-topper", {}, elStar()),
+    ];
+  },
+  "elx-pine"(rand) {
+    return [
+      elArt("elx-bough flip", { r: "-1vmin", y: "-1vmin", w: "62vmin", h: "38vmin" }, elBough(rand, 320)),
+      elArt("elx-bough", { x: "-1vmin", y: "-1vmin", w: "44vmin", h: "27vmin", o: 0.7 }, elBough(rand, 300)),
+      elHang("calc(100vw - 13vmin)", "21vmin", "5.4vmin", EL.green, "0s", ""),
+      elHang("calc(100vw - 27vmin)", "17vmin", "3.8vmin", "#f4f9ff", "-1.8s", ""),
+      elHang("calc(100vw - 6vmin)", "31vmin", "3.4vmin", EL.sky, "-3.1s"),
+      ...elFlakes(rand, 14, 3.5),
+    ];
+  },
+  "elx-baubles"(rand) {
+    const out = [];
+    const colours = [EL.green, "#f4f9ff", EL.sky, EL.deep, EL.blue, EL.pale];
+    const spots = [1.6, 4.8, 8.4, 12.2, 16.4, 83.6, 87.8, 91.6, 95.2, 98.4];
+    spots.forEach((x, i) => {
+      const edge = Math.min(x, 100 - x); // longer threads at the outer edges
+      out.push(elHang(`${x}vw`, `${n1(10 + (17 - edge) * 2.6 + rand() * 12)}vh`, `${n1(3.4 + rand() * 3.4)}vmin`,
+        colours[i % colours.length], `${n1(-rand() * 5)}s`, edge > 9 ? "" : "side"));
+    });
+    return [...out, ...elTwinkles(rand, 26, 70)];
+  },
+  "elx-gift"() {
+    return [fxNode("elx-band across", {}), fxNode("elx-band down", {}), fxNode("elx-bow", {}, elBow())];
+  },
+  "elx-skyline"(rand) {
+    const mill = (x, len, t) => fxNode("elx-mill side", { x, len, t }, `<span>${elBlades()}</span>`);
+    return [
+      ...elTwinkles(rand, 60, 80),
+      fxNode("elx-moon", {}),
+      mill("5vw", "44vh", "9s"), mill("11vw", "33vh", "12s"), mill("95.5vw", "50vh", "10s"),
+      fxNode("elx-city", {}, elSkyline(rand)),
+      ...elFlakes(rand, 12, 3),
+    ];
+  },
+  "elx-circuit"() {
+    return [
+      elArt("side", { x: "0.5vw", b: "16vh", w: "32vmin", h: "48vmin", o: 0.85 }, elTree()),
+      elArt("side", { r: "0.5vw", b: "22vh", w: "26vmin", h: "39vmin", o: 0.7 }, elTree()),
+      fxNode("elx-trace l", { y: "12vmin", w: "22vw" }), fxNode("elx-trace l", { y: "15vmin", w: "15vw" }),
+      fxNode("elx-trace r", { y: "9vmin", w: "24vw" }), fxNode("elx-trace r", { y: "12vmin", w: "17vw" }),
+      fxNode("elx-trace r", { y: "15vmin", w: "11vw" }),
+    ];
+  },
+  "elx-white"(rand) {
+    return [
+      elArt("turn", { r: "-8vmin", y: "-10vmin", w: "42vmin", o: 0.16, t: "150s" }, svgUse("flake")),
+      elArt("turn side", { x: "-12vmin", b: "10vh", w: "36vmin", o: 0.12, t: "180s" }, svgUse("flake")),
+      elArt("turn", { r: "27vmin", y: "12vmin", w: "11vmin", o: 0.22, t: "80s" }, svgUse("flake")),
+      ...elFlakes(rand, 22, 4.5),
+    ];
+  },
+  "elx-wreath"(rand) {
+    return [
+      elArt("elx-wreath turn", { r: "-15vmin", y: "-15vmin", w: "50vmin", t: "200s" }, elWreath(rand)),
+      elArt("elx-wreath turn side", { x: "-19vmin", y: "34vh", w: "44vmin", t: "240s", o: 0.9 }, elWreath(rand)),
+      ...elTwinkles(rand, 22, 80),
+    ];
+  },
+  "elx-candy"(rand) {
+    const out = [fxNode("elx-stripe top", {}, "<i></i>"), fxNode("elx-stripe bottom", {}, "<i></i>")];
+    for (let i = 0; i < 26; i++) {
+      out.push(fxNode("elx-dot", {
+        x: `${n1(rand() * 100)}vw`, c: [EL.green, "#ffffff", EL.sky, EL.pale][i % 4],
+        t: `${n1(15 + rand() * 12)}s`, d: `${n1(-rand() * 27)}s`, rot: `${Math.round(rand() * 360)}deg`,
+      }));
+    }
+    return out;
+  },
+  "elx-aurora"(rand) {
+    return [
+      ...elTwinkles(rand, 70, 85),
+      fxNode("elx-aurora", {}), fxNode("elx-aurora b", {}),
+      fxNode("elx-hills", {}),
+      ...elFlakes(rand, 10, 3),
+    ];
+  },
+});
 
 function buildFx(theme) {
   if (theme === fxTheme) return;

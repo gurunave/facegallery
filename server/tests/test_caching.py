@@ -79,8 +79,8 @@ def test_hidden_photo_is_gone_even_with_its_tag(client, engine):
 
 
 def test_pages_link_tagged_scripts_that_are_kept_for_a_year(client):
-    # The live page also loads carols.js (its background music).
-    for page, scripts in (("/", 2), ("/live", 3)):
+    # The live page also loads carols.js (its background music) and live-elx.css (the Elmeasure Christmas looks).
+    for page, scripts in (("/", 2), ("/live", 4)):
         r = client.get(page)
         assert r.headers["cache-control"] == "private, no-cache"
         links = re.findall(r'"(/static/[^"]+\.(?:js|css)\?v=[0-9a-f]+)"', r.text)
