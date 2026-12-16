@@ -83,7 +83,8 @@ working notes for developing and maintaining it.
 ### App notes
 
 - The app is for the photo team only (since 1.3.0): take/upload photos, booth, read-only
-  People and Photos. No admin features and no PIN: a phone asks for access
+  People and Photos. No admin features of its own and no stored PIN (since 1.5.1 Settings → Admin opens
+  the server's admin page, which asks for the PIN each time): a phone asks for access
   (`POST /team/requests`, name + WhatsApp number), the host approves it on the admin page
   (Team tab), and the phone sends its own key in `X-Device-Token`. The key and status are
   kept in shared preferences (`team_*`); `lib/team_session.dart` holds them.
@@ -109,6 +110,10 @@ working notes for developing and maintaining it.
   `MainActivity` answers `health` (battery, free space; the alarm sounds under 300 MB or 15 %) and
   `background`, which runs `UploadService`, a foreground service with a wake lock and Wi-Fi lock, so the
   Dart side keeps uploading with the screen off. Swiping the app away stops everything.
+  Admin (1.5.1, `lib/screens/admin_page.dart`): Settings → Admin shows the server's own `/admin` page in a
+  web view (`webview_flutter`). The app keeps no PIN: the web view's cookies are cleared when the page
+  opens, closes, and after 2 minutes out of sight, so the server's page asks for the PIN each time.
+  File uploads (logo, music) and zip downloads don't work inside the web view; use a browser for those.
 - The app allows cleartext http for LAN servers.
 
 ## Run locally (Windows, PowerShell)
@@ -167,7 +172,7 @@ flutter build apk --release --dart-define=PUBLIC_URL=https://<public gallery add
   The Gradle heap is 4 GB (`app/android/gradle.properties`), so a 16 GB laptop stays
   usable while building; run `.\gradlew --stop` in `app/android` afterwards to free it.
 - **Versioning:** `version: X.Y.Z+N` in `app/pubspec.yaml`; `N` (versionCode) must
-  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key), 1.4.0+6 (DSLR mode), 1.4.1+7 (same code as 1.4.0, built for the temporary server on 192.168.4.94:8090 with `--dart-define=LAN_URL=http://192.168.4.94:8090` and that server's public address; the next release for the main server needs a higher version), 1.4.2+8 (camera on the USB cable), 1.4.3+9 (pause, alarm, send missed photos, phone's copy removed after upload), 1.4.4+10 (switch: keep photos on the phone or remove them after upload), 1.5.0+11 (photographer tools: last photos strip with star and take down, send photos from the phone, battery and space warning, uploads carry on with the screen off); 1.4.2 to 1.5.0 were also built for the temporary server. Keep `appVersion` in `app/lib/config.dart` in step.
+  increase every release. Published so far: 1.1.0, 1.2.0+3, 1.2.1+4, 1.3.0+5 (team phones, new key), 1.4.0+6 (DSLR mode), 1.4.1+7 (same code as 1.4.0, built for the temporary server on 192.168.4.94:8090 with `--dart-define=LAN_URL=http://192.168.4.94:8090` and that server's public address; the next release for the main server needs a higher version), 1.4.2+8 (camera on the USB cable), 1.4.3+9 (pause, alarm, send missed photos, phone's copy removed after upload), 1.4.4+10 (switch: keep photos on the phone or remove them after upload), 1.5.0+11 (photographer tools: last photos strip with star and take down, send photos from the phone, battery and space warning, uploads carry on with the screen off), 1.5.1+12 (Admin in Settings); 1.4.2 to 1.5.1 were also built for the temporary server. Keep `appVersion` in `app/lib/config.dart` in step.
 - **Publishing:** commit the APK as `face-gallery-<version>.apk` to the `downloads`
   branch and update its README. Phone link:
   `https://github.com/gurunave/facegallery/raw/downloads/face-gallery-<version>.apk`.

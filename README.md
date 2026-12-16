@@ -390,6 +390,14 @@ Notes:
 - Remotes work on Android. iPhones keep volume buttons to themselves, so on iOS only
   remotes that send Enter or Space work; use the on-screen button otherwise.
 
+### Admin on the phone
+
+In the app, **Settings → Admin** opens the host's admin page inside the app. It asks for
+the admin PIN every time: the sign-in is forgotten when you close the page, and after the
+app has been out of sight for two minutes. The lock button at the top locks it at once.
+The PIN is never saved on the phone. Uploading a logo or music and downloading zips
+need the admin page in a normal browser.
+
 ### DSLR mode
 
 Shoot with a proper camera: the camera sends each photo to a team phone, and the phone
