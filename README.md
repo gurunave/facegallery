@@ -1,17 +1,21 @@
 # Face Gallery downloads
 
-## Christmas event build: 1.5.0
+## Christmas event build: 1.5.1
 
-[face-gallery-1.5.0.apk](face-gallery-1.5.0.apk?raw=1): for the event's own server. New in DSLR mode, for the photographer:
+[face-gallery-1.5.1.apk](face-gallery-1.5.1.apk?raw=1): for the event's own server.
+
+New in 1.5.1: **Settings → Admin** opens the host's admin page inside the app. It asks for the admin PIN every time and never saves it.
+
+New in 1.5.0, in DSLR mode, for the photographer:
 
 - **Last photos**: the photos just uploaded show in a row. Tap one to star it, or to take it off the gallery and the live screen (blinks, bad shots); you can put it back.
 - **Send photos from this phone**: choose older photos and they upload too.
 - The alarm also sounds when the phone is almost full or the battery is low.
 - Turn the screen off or open another app: uploading carries on (a notification shows the count). Don't swipe the app away.
 
-Install it over 1.4.4 or earlier (same key). The first time, allow notifications when the phone asks.
+Install it over 1.5.0 or earlier (same key). The first time, allow notifications when the phone asks.
 
-Older: [face-gallery-1.4.4.apk](face-gallery-1.4.4.apk?raw=1), [face-gallery-1.4.3.apk](face-gallery-1.4.3.apk?raw=1).
+Older: [face-gallery-1.5.0.apk](face-gallery-1.5.0.apk?raw=1), [face-gallery-1.4.4.apk](face-gallery-1.4.4.apk?raw=1), [face-gallery-1.4.3.apk](face-gallery-1.4.3.apk?raw=1).
 
 SHA-256: `bd21b39657eda4cae8e6e51b3116d6ff8901e8168a6146d3858fa1cc9eaf15d3`
 
