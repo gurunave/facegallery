@@ -410,6 +410,12 @@ uploads it by itself, so DSLR photos show on the live screen within seconds.
 
 Notes:
 - If the server can't be reached, photos wait and upload when it's back.
+- With the camera on the USB cable, the app itself copies each JPEG from the camera to
+  `Pictures/Face Gallery` on the phone and uploads it. The switch **Keep photos on this
+  phone** decides what happens next: off (the usual), the phone's copy is removed after
+  it uploads, to save space; on, it stays in that folder. The camera's own card is never
+  changed. Pause, an alarm when the cable is out, and "Send missed photos" are on the
+  same screen.
 - The live screen's "Smile!" countdown only comes from the photo booth.
 - Android only (iPhones don't let apps watch the photo library this way).
 

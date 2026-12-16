@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api.dart';
@@ -45,12 +46,19 @@ class DslrPageState extends State<DslrPage> {
     every: widget.every,
     upload: (item, bytes) =>
         widget.session.api.uploadPhoto(bytes, _jpegName(item.name)),
-    // The copy made from the camera has done its job: free the phone's space.
-    onUploaded: (item) => camera?.deleteCopy(item.id),
+    // The copy made from the camera has done its job: free the phone's space,
+    // unless the photographer wants to keep the photos on the phone too.
+    onUploaded: (item) {
+      if (!_keepCopies) camera?.deleteCopy(item.id);
+    },
   );
 
   /// The camera on the USB port; not used in tests, which bring their own gallery.
   late final CameraLink? camera = widget.gallery == null ? CameraLink() : null;
+
+  /// Keep the photos copied from the camera on the phone after they upload.
+  bool _keepCopies = false;
+  static const _keepKey = 'dslr_keep_copies';
 
   GalleryAccess? _access;
   List<GalleryAlbum> _albums = const [];
@@ -75,7 +83,24 @@ class DslrPageState extends State<DslrPage> {
       _watchdog = Timer.periodic(const Duration(seconds: 1), (_) => _watch());
     }
     if (widget.keepAwake) WakelockPlus.enable().ignore();
+    _loadKeep();
     _begin();
+  }
+
+  Future<void> _loadKeep() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final keep = prefs.getBool(_keepKey) ?? false;
+      if (mounted && keep != _keepCopies) setState(() => _keepCopies = keep);
+    } catch (_) {}
+  }
+
+  Future<void> _setKeep(bool keep) async {
+    setState(() => _keepCopies = keep);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keepKey, keep);
+    } catch (_) {}
   }
 
   void _changed() {
@@ -419,9 +444,8 @@ class DslrPageState extends State<DslrPage> {
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
                             'Every folder on the camera is read. Each photo is '
-                            'copied to Pictures/Face Gallery on this phone, '
-                            'uploaded, then removed from the phone. It stays '
-                            'on the camera.',
+                            'copied to Pictures/Face Gallery on this phone and '
+                            'uploaded. It stays on the camera.',
                             style: t.bodySmall?.copyWith(color: p.lichen),
                           ),
                         ),
@@ -438,6 +462,21 @@ class DslrPageState extends State<DslrPage> {
                   style: t.bodySmall?.copyWith(color: p.lichen),
                 ),
               ),
+            const SizedBox(height: 8),
+            Divider(height: 1, color: p.line),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _keepCopies,
+              onChanged: _setKeep,
+              title: const Text('Keep photos on this phone'),
+              subtitle: Text(
+                _keepCopies
+                    ? 'After uploading, each photo stays in Pictures/Face '
+                          'Gallery. Watch the free space on a long day.'
+                    : 'After uploading, each photo is removed from this phone '
+                          'to save space.',
+              ),
+            ),
             if (c.connected)
               Align(
                 alignment: Alignment.centerLeft,
