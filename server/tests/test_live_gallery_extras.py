@@ -256,3 +256,50 @@ def test_live_and_admin_pages_know_about_picked_photos():
     assert "applyPick(data.show)" in live and "onlyIds" in live
     assert 'data-live="next"' in html and 'data-live="only"' in html and 'id="live-only-clear"' in html
     assert '"/live/show"' in admin
+
+
+def test_live_themes_can_take_turns(pinned):
+    from app.main import AdminConfig, STATIC_DIR, theme_now
+
+    # one theme (the default): the chosen theme, and it never changes by itself
+    configure(pinned, live_theme="frost")
+    live = pinned.get("/live/config").json()
+    assert live["theme"] == "frost" and live["theme_next_in"] is None
+
+    # themes taking turns, one after another: each stays for the set time, then the next, round and round
+    turns = ["elx-snow", "elx-star", "gold"]
+    cfg = AdminConfig(live_theme="frost", live_theme_mode="rotate", live_theme_set=turns, live_theme_minutes=5)
+    start = 300 * 3 * 1000  # the start of a round
+    assert [theme_now(cfg, start + 300 * i)[0] for i in range(7)] == [*turns, *turns, turns[0]]
+    assert theme_now(cfg, start + 10) == ("elx-snow", 290)
+    assert theme_now(cfg, start + 299)[0] == "elx-snow" and theme_now(cfg, start + 300)[0] == "elx-star"
+
+    # random: every theme once per round, never the same one twice in a row, the same answer for every screen
+    cfg = cfg.model_copy(update={"live_theme_order": "random", "live_theme_set": turns + ["party", "elx-pine"]})
+    shown = [theme_now(cfg, start + 300 * i)[0] for i in range(200)]
+    assert all(sorted(shown[i:i + 5]) == sorted(cfg.live_theme_set) for i in range(0, 200, 5))
+    assert all(a != b for a, b in zip(shown, shown[1:]))
+    assert len({tuple(shown[i:i + 5]) for i in range(0, 200, 5)}) > 5  # the rounds are not all alike
+    assert shown == [theme_now(cfg, start + 300 * i)[0] for i in range(200)]
+
+    # one ticked theme just shows; none ticked falls back to the single theme
+    assert theme_now(cfg.model_copy(update={"live_theme_set": ["gold"]})) == ("gold", None)
+    assert theme_now(cfg.model_copy(update={"live_theme_set": []})) == ("frost", None)
+
+    # through the admin settings and the live screen's own config
+    configure(pinned, live_theme_mode="rotate", live_theme_set=turns, live_theme_minutes=2, live_theme_order="order")
+    live = pinned.get("/live/config").json()
+    assert live["theme"] in turns and 1 <= live["theme_next_in"] <= 120
+    saved = pinned.get("/admin/settings", headers=PIN).json()
+    assert saved["live_theme_set"] == turns and saved["live_theme_minutes"] == 2
+    for bad in ({"live_theme_set": ["nope"]}, {"live_theme_minutes": 0}, {"live_theme_mode": "sometimes"}):
+        assert pinned.put("/admin/settings", json=bad, headers=PIN).status_code == 422
+    configure(pinned, live_theme_mode="one")
+    assert pinned.get("/live/config").json()["theme"] == "frost"
+
+    # the pages: the admin page offers it, the live screen fades between looks
+    html = (STATIC_DIR / "admin.html").read_text(encoding="utf8")
+    admin = (STATIC_DIR / "admin.js").read_text(encoding="utf8")
+    assert 'name="live_theme_mode"' in html and 'name="live_theme_minutes"' in html and 'name="live_theme_order"' in html
+    assert "live_theme_set: turns" in admin
+    assert 'id="veil"' in (STATIC_DIR / "live.html").read_text(encoding="utf8")

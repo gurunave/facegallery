@@ -147,128 +147,164 @@
 
     <!-- gallery access -->
     <section class="panel" data-panel="access" hidden>
-      <form class="card form" id="pin-form">
-        <h2>Admin PIN</h2>
-        <p class="muted">The PIN for this admin page. Team phones keep working; other people signed in here have to sign in again.</p>
-        <label class="field">
-          <span>Current PIN</span>
-          <input type="password" name="current" maxlength="64" autocomplete="current-password" required>
-        </label>
-        <label class="field">
-          <span>New PIN</span>
-          <input type="password" name="new" minlength="4" maxlength="32" autocomplete="new-password" required>
-          <small>At least 4 characters. Write it down: there is no "forgot my PIN".</small>
-        </label>
-        <label class="field">
-          <span>New PIN again</span>
-          <input type="password" name="again" minlength="4" maxlength="32" autocomplete="new-password" required>
-        </label>
-        <button type="submit" class="button">Change PIN</button>
-      </form>
-      <form class="card form" id="access-form">
-        <h2>Guest gallery</h2>
-        <label class="switch">
-          <input type="checkbox" name="gallery_open">
-          <span>Gallery is open</span>
-        </label>
-        <label class="field">
-          <span>Message when closed</span>
-          <textarea name="closed_message" rows="2" maxlength="300"></textarea>
-        </label>
-        <label class="field">
-          <span>Guest PIN</span>
-          <input type="text" name="gallery_pin" maxlength="32" autocomplete="off" placeholder="No PIN">
-          <small>Guests type this once on their phone. Leave empty for an open gallery. Changing it signs every guest out.</small>
-        </label>
-        <div class="field">
-          <span>Link stops working at</span>
-          <div class="inline">
-            <input type="datetime-local" name="gallery_expires_at">
-            <button type="button" class="text-button" id="clear-expiry">Never expires</button>
+      <form class="settings" id="access-form">
+        <div class="card group">
+          <h2>Who can get in</h2>
+          <p class="muted">Open or close the guest gallery, and lock it with a PIN if you like.</p>
+          <label class="switch">
+            <input type="checkbox" name="gallery_open">
+            <span>Gallery is open</span>
+          </label>
+          <label class="field">
+            <span>Message when closed</span>
+            <textarea name="closed_message" rows="2" maxlength="300"></textarea>
+          </label>
+          <label class="field">
+            <span>Guest PIN</span>
+            <input type="text" name="gallery_pin" maxlength="32" autocomplete="off" placeholder="No PIN">
+            <small>Guests type this once on their phone. Leave empty for an open gallery. Changing it signs every guest out.</small>
+          </label>
+          <div class="field">
+            <span>Link stops working at</span>
+            <div class="inline">
+              <input type="datetime-local" name="gallery_expires_at">
+              <button type="button" class="text-button" id="clear-expiry">Never expires</button>
+            </div>
+            <small id="expiry-note">After this time the gallery and its QR code show an "expired" message.</small>
           </div>
-          <small id="expiry-note">After this time the gallery and its QR code show an "expired" message.</small>
         </div>
-        <label class="switch">
-          <input type="checkbox" name="downloads_enabled">
-          <span>Guests can download photos (single photos and ZIP)</span>
-        </label>
-        <h3>Look and extras</h3>
-        <label class="field">
-          <span>Theme</span>
-          <select name="gallery_theme">
-            <option value="classic">Classic (follows the phone's light or dark mode)</option>
-            <option value="midnight">Midnight (dark)</option>
-            <option value="festive">Festive (cream, pine and cranberry)</option>
-            <option value="blush">Blush (soft rose)</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Photo layout</span>
-          <select name="gallery_layout">
-            <option value="grid">Grid of squares</option>
-            <option value="masonry">Masonry (photos keep their shape)</option>
-            <option value="feed">Feed (one big photo at a time)</option>
-          </select>
-        </label>
-        <label class="switch">
-          <input type="checkbox" name="guest_naming">
-          <span>Guests can add their name to their face (you approve it under People)</span>
-        </label>
-        <label class="switch">
-          <input type="checkbox" name="favourites_enabled">
-          <span>Guests can heart photos and keep favourites on their phone</span>
-        </label>
-        <h3>Sharing outside the party Wi-Fi</h3>
-        <label class="field">
-          <span>Public gallery address</span>
-          <input type="url" name="public_url" maxlength="200" autocomplete="off" placeholder="https://your-tunnel.trycloudflare.com">
-          <small>Optional. When the gallery is reachable from the internet (for example through a Cloudflare Tunnel), paste its https address here. Shared WhatsApp links and QR codes then use it, so they open anywhere. Leave empty to use the Wi-Fi address.</small>
-        </label>
-        <div class="form-actions">
-          <button class="button" type="submit">Save</button>
+        <div class="card group">
+          <h2>What guests can do</h2>
+          <p class="muted">Extras guests get on their phones.</p>
+          <label class="switch">
+            <input type="checkbox" name="downloads_enabled">
+            <span>Download photos (single photos and ZIP)</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" name="guest_naming">
+            <span>Add their name to their face (you approve it under People)</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" name="favourites_enabled">
+            <span>Heart photos and keep favourites on their phone</span>
+          </label>
+          <h2 class="sub">How the gallery looks</h2>
+          <label class="field">
+            <span>Colours</span>
+            <select name="gallery_theme">
+              <option value="classic">Classic (follows the phone's light or dark mode)</option>
+              <option value="midnight">Midnight (dark)</option>
+              <option value="festive">Festive (cream, pine and cranberry)</option>
+              <option value="blush">Blush (soft rose)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Photo layout</span>
+            <select name="gallery_layout">
+              <option value="grid">Grid of squares</option>
+              <option value="masonry">Masonry (photos keep their shape)</option>
+              <option value="feed">Feed (one big photo at a time)</option>
+            </select>
+          </label>
+        </div>
+        <div class="card group wide">
+          <h2>Sharing and QR code</h2>
+          <div class="share-row">
+            <label class="field grow">
+              <span>Public gallery address</span>
+              <input type="url" name="public_url" maxlength="200" autocomplete="off" placeholder="https://your-tunnel.trycloudflare.com">
+              <small>Optional. When the gallery is reachable from the internet (for example through a Cloudflare Tunnel), paste its https address here. Shared WhatsApp links and QR codes then use it, so they open anywhere. Leave empty to use the Wi-Fi address.</small>
+            </label>
+            <div class="qr-card">
+              <img src="/gallery-qr.svg" alt="QR code for the gallery" width="150" height="150" id="access-qr">
+              <a class="text-button" href="/gallery-qr.svg" target="_blank" rel="noopener" id="access-qr-link">Open QR code to print</a>
+            </div>
+          </div>
+        </div>
+        <div class="savebar">
+          <button class="button" type="submit">Save changes</button>
+          <span class="unsaved">Not saved yet</span>
           <span class="saved" aria-live="polite"></span>
         </div>
       </form>
-      <div class="card qr-card">
-        <h2>Gallery QR code</h2>
-        <img src="/gallery-qr.svg" alt="QR code for the gallery" width="180" height="180" id="access-qr">
-        <p class="muted"><a href="/gallery-qr.svg" target="_blank" rel="noopener" id="access-qr-link">Open to print</a></p>
-      </div>
+      <form class="card group pin-card" id="pin-form">
+        <h2>Admin PIN</h2>
+        <p class="muted">The PIN for this admin page. Team phones keep working; other people signed in here have to sign in again.</p>
+        <div class="pin-row">
+          <label class="field">
+            <span>Current PIN</span>
+            <input type="password" name="current" maxlength="64" autocomplete="current-password" required>
+          </label>
+          <label class="field">
+            <span>New PIN</span>
+            <input type="password" name="new" minlength="4" maxlength="32" autocomplete="new-password" required>
+          </label>
+          <label class="field">
+            <span>New PIN again</span>
+            <input type="password" name="again" minlength="4" maxlength="32" autocomplete="new-password" required>
+          </label>
+        </div>
+        <small class="muted">At least 4 characters. Write it down: there is no "forgot my PIN".</small>
+        <div><button type="submit" class="button">Change PIN</button></div>
+      </form>
     </section>
 
     <!-- live screen -->
     <section class="panel" data-panel="live" hidden>
-      <form class="card form" id="live-form">
-        <h2>Live screen</h2>
-        <label class="switch">
-          <input type="checkbox" name="live_enabled">
-          <span>Live screen is on</span>
-        </label>
-        <label class="field">
-          <span>Live screen PIN</span>
-          <input type="text" name="live_pin" maxlength="32" autocomplete="off" placeholder="No PIN">
-          <small>Typed once on the screen's browser. With a PIN, the live screen keeps working while the gallery is closed or locked.</small>
-        </label>
-        <label class="field">
-          <span>Seconds per photo</span>
-          <input type="number" name="live_interval" min="3" max="120" step="1">
-        </label>
-        <label class="switch">
-          <input type="checkbox" name="live_starred_only">
-          <span>Show only starred photos (a photo just taken still shows first)</span>
-        </label>
-        <label class="field">
-          <span>Theme</span>
-          <select name="live_theme">
+      <form class="settings" id="live-form">
+        <div class="card group wide screen-card">
+          <div>
+            <h2>The screen</h2>
+            <p class="muted" id="live-now">Open the live screen on the TV's browser.</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" name="live_enabled">
+            <span>Live screen is on</span>
+          </label>
+          <label class="field">
+            <span>Live screen PIN</span>
+            <input type="text" name="live_pin" maxlength="32" autocomplete="off" placeholder="No PIN">
+          </label>
+          <a class="button button-ghost" href="/live" target="_blank" rel="noopener">Open live screen</a>
+          <small class="muted wide-note">The PIN is typed once on the screen's browser. With a PIN, the live screen keeps working while the gallery is closed or locked.</small>
+        </div>
+
+        <div class="card group wide">
+          <h2>Theme</h2>
+          <div class="theme-controls">
+            <div class="segmented" role="radiogroup" aria-label="How themes are used">
+              <label><input type="radio" name="live_theme_mode" value="one" checked><span>One theme</span></label>
+              <label><input type="radio" name="live_theme_mode" value="rotate"><span>Themes take turns</span></label>
+            </div>
+            <label class="field compact" data-theme-mode="rotate">
+              <span>Change every</span>
+              <select name="live_theme_minutes">
+                <option value="1">1 minute</option>
+                <option value="2">2 minutes</option>
+                <option value="3">3 minutes</option>
+                <option value="5">5 minutes</option>
+                <option value="10">10 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="60">1 hour</option>
+              </select>
+            </label>
+            <label class="field compact" data-theme-mode="rotate">
+              <span>Order</span>
+              <select name="live_theme_order">
+                <option value="order">One after another</option>
+                <option value="random">Random</option>
+              </select>
+            </label>
+          </div>
+          <p class="muted" id="theme-hint">Tap the theme you want on the screen.</p>
+          <select name="live_theme" hidden>
             <optgroup label="Christmas">
               <option value="christmas">Attitude of Gratitude (evergreen and gold)</option>
               <option value="frost">Winter Wonderland (icy blue, northern lights)</option>
               <option value="starlight">Silent Night (starry sky, guiding star)</option>
               <option value="candycane">Merry &amp; Bright (candy cane, daylight)</option>
               <option value="fireside">Warm Wishes (fireside glow, stockings)</option>
-            </optgroup>
-            <optgroup label="Company">
-              <option value="elmeasure">Elmeasure (company blue and green)</option>
             </optgroup>
             <optgroup label="Elmeasure Christmas">
               <option value="elx-snow">Let it snow (snowflakes)</option>
@@ -284,6 +320,9 @@
               <option value="elx-candy">Merry everything (candy stripes)</option>
               <option value="elx-aurora">All is bright (northern lights)</option>
             </optgroup>
+            <optgroup label="Company">
+              <option value="elmeasure">Elmeasure (company blue and green)</option>
+            </optgroup>
             <optgroup label="Any occasion">
               <option value="gold">Gold (black tie)</option>
               <option value="party">Party (neon)</option>
@@ -291,47 +330,75 @@
               <option value="plain">Plain</option>
             </optgroup>
           </select>
-        </label>
-        <label class="field">
-          <span>Layout</span>
-          <select name="live_layout">
-            <option value="mixed">Mixed: single photos with a photo wall now and then</option>
-            <option value="single">One photo at a time</option>
-            <option value="mosaic">Photo wall</option>
-            <option value="polaroid">Polaroid pile: prints drop onto a pile</option>
-            <option value="pair">Side by side: two photos at a time</option>
-            <option value="filmstrip">Filmstrip: one photo with the latest ones below</option>
-            <option value="spotlight">Person spotlight: single photos, and now and then one person with their photos</option>
-          </select>
-          <small>New photos always show on their own first. Person spotlight only shows people who have a name.</small>
-        </label>
-        <label class="field">
-          <span>Photo size</span>
-          <select name="live_size">
-            <option value="normal">Normal: title above, footer below</option>
-            <option value="large">Large: smaller title and footer, bigger photos</option>
-            <option value="full">Full screen: no title, photos as big as the screen</option>
-          </select>
-          <small>Full screen keeps the QR code and names, on top of the photo.</small>
-        </label>
-        <label class="switch">
-          <input type="checkbox" name="live_names">
-          <span>Show the names of people in each photo</span>
-        </label>
-        <label class="switch">
-          <input type="checkbox" name="live_motion">
-          <span>Slow zoom on each photo</span>
-        </label>
-        <label class="switch">
-          <input type="checkbox" name="live_counter">
-          <span>Show how many photos have been taken</span>
-        </label>
-        <label class="switch">
-          <input type="checkbox" name="live_countdown">
-          <span>Count down on screen when the booth takes a photo</span>
-        </label>
-        <fieldset class="music-box">
-          <legend>Background music</legend>
+          <div class="theme-picker" id="theme-picker"></div>
+        </div>
+
+        <div class="card group">
+          <h2>Photos</h2>
+          <p class="muted">How photos move across the screen.</p>
+          <label class="field">
+            <span>Layout</span>
+            <select name="live_layout">
+              <option value="mixed">Mixed: single photos with a photo wall now and then</option>
+              <option value="single">One photo at a time</option>
+              <option value="mosaic">Photo wall</option>
+              <option value="polaroid">Polaroid pile: prints drop onto a pile</option>
+              <option value="pair">Side by side: two photos at a time</option>
+              <option value="filmstrip">Filmstrip: one photo with the latest ones below</option>
+              <option value="spotlight">Person spotlight: single photos, and now and then one person with their photos</option>
+            </select>
+            <small>New photos always show on their own first. Person spotlight only shows people who have a name.</small>
+          </label>
+          <label class="field">
+            <span>Photo size</span>
+            <select name="live_size">
+              <option value="normal">Normal: title above, footer below</option>
+              <option value="large">Large: smaller title and footer, bigger photos</option>
+              <option value="full">Full screen: no title, photos as big as the screen</option>
+            </select>
+            <small>Full screen keeps the QR code and names, on top of the photo.</small>
+          </label>
+          <label class="field">
+            <span>Seconds per photo</span>
+            <input type="number" name="live_interval" min="3" max="120" step="1">
+          </label>
+          <label class="switch">
+            <input type="checkbox" name="live_starred_only">
+            <span>Show only starred photos (a photo just taken still shows first)</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" name="live_motion">
+            <span>Slow zoom on each photo</span>
+          </label>
+        </div>
+
+        <div class="card group">
+          <h2>Words on the screen</h2>
+          <p class="muted">Leave the title and message empty to use each theme's own words.</p>
+          <label class="field">
+            <span>Title</span>
+            <input type="text" name="live_title" maxlength="120" placeholder="The theme's own title">
+          </label>
+          <label class="field">
+            <span>Message</span>
+            <input type="text" name="live_message" maxlength="200" placeholder="The theme's rotating lines">
+          </label>
+          <label class="switch">
+            <input type="checkbox" name="live_names">
+            <span>Show the names of people in each photo</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" name="live_counter">
+            <span>Show how many photos have been taken</span>
+          </label>
+          <label class="switch">
+            <input type="checkbox" name="live_countdown">
+            <span>Count down on screen when the booth takes a photo</span>
+          </label>
+        </div>
+
+        <div class="card group wide music-box">
+          <h2>Background music</h2>
           <label class="field">
             <span>Music</span>
             <select name="live_music">
@@ -361,19 +428,11 @@
             <span>Volume: <output id="music-volume-out">60%</output></span>
             <input type="range" name="live_music_volume" min="0" max="100" step="5">
           </label>
-        </fieldset>
-        <label class="field">
-          <span>Title</span>
-          <input type="text" name="live_title" maxlength="120" placeholder="Attitude of Gratitude">
-        </label>
-        <label class="field">
-          <span>Message</span>
-          <input type="text" name="live_message" maxlength="200" placeholder="Rotating thank-you lines">
-          <small>Leave empty to keep the theme's rotating lines.</small>
-        </label>
-        <div class="form-actions">
-          <button class="button" type="submit">Save</button>
-          <a class="text-button" href="/live" target="_blank" rel="noopener">Open live screen</a>
+        </div>
+
+        <div class="savebar">
+          <button class="button" type="submit">Save changes</button>
+          <span class="unsaved">Not saved yet</span>
           <span class="saved" aria-live="polite"></span>
         </div>
       </form>

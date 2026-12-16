@@ -216,6 +216,9 @@ let lastSize = null;
 let turn = 0; // goes up on every change of scene, so a photo that loads late doesn't show over a newer one
 let loading = false; // the first photos are still loading
 
+const veil = $("veil");
+let shownTheme = null; // the look on screen; it can change by itself when the host lets looks take turns
+
 function themeOf() {
   return THEMES[live.theme] || THEMES.christmas;
 }
@@ -224,8 +227,14 @@ async function loadConfig() {
   live = await getJson("/live/config");
   SHOW_MS = live.interval * 1000;
   const theme = themeOf();
-  document.body.className = document.body.className.replace(/\btheme-\S+/g, "").trim();
   const themeName = THEMES[live.theme] ? live.theme : "christmas";
+  if (shownTheme && shownTheme !== themeName && !reduceMotion) { // a new look: dip to dark, change, come back
+    veil.classList.add("on");
+    await new Promise((done) => setTimeout(done, 650));
+  }
+  shownTheme = themeName;
+  setTimeout(() => veil.classList.remove("on"), 120);
+  document.body.className = document.body.className.replace(/\btheme-\S+/g, "").trim();
   document.body.classList.add(`theme-${themeName}`);
   document.body.classList.toggle("elx", themeName.startsWith("elx-"));
   buildFx(themeName);
@@ -1451,7 +1460,7 @@ Object.assign(FX, {
   "elx-pine"(rand) {
     return [
       elArt("elx-bough flip", { r: "-1vmin", y: "-1vmin", w: "62vmin", h: "38vmin" }, elBough(rand, 320)),
-      elArt("elx-bough", { x: "-1vmin", y: "-1vmin", w: "44vmin", h: "27vmin", o: 0.7 }, elBough(rand, 300)),
+      elArt("elx-bough flip", { r: "-3vmin", y: "12vmin", w: "36vmin", h: "22vmin", o: 0.8 }, elBough(rand, 300)),
       elHang("calc(100vw - 13vmin)", "21vmin", "5.4vmin", EL.green, "0s", ""),
       elHang("calc(100vw - 27vmin)", "17vmin", "3.8vmin", "#f4f9ff", "-1.8s", ""),
       elHang("calc(100vw - 6vmin)", "31vmin", "3.4vmin", EL.sky, "-3.1s"),

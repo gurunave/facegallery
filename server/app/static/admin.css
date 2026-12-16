@@ -215,7 +215,7 @@ textarea { resize: vertical; }
 .form { display: grid; gap: 16px; max-width: 640px; }
 .form-actions { display: flex; gap: 12px; align-items: center; }
 .saved { color: var(--eucalyptus); font-weight: 600; }
-.qr-card { max-width: 640px; display: grid; gap: 8px; justify-items: start; }
+.qr-card { display: grid; gap: 4px; justify-items: center; flex: none; }
 .qr-card img { background: #f8faf9; padding: 12px; border-radius: 12px; }
 
 /* ---- events ---- */
@@ -283,9 +283,6 @@ textarea { resize: vertical; }
 .form h3 { margin: 18px 0 0; font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--lichen); }
 
 /* ---- live screen music ---- */
-.music-box { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 16px; margin: 0; display: grid; gap: 14px; min-width: 0; }
-.music-box legend { font-weight: 700; padding: 0 6px; }
-.music-box [hidden] { display: none; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .checks label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 .checks input { width: 17px; height: 17px; accent-color: var(--eucalyptus); margin: 0; }
@@ -396,3 +393,75 @@ kbd {
   background: #fff4d6; color: #5a4300; font-weight: 600;
 }
 .live-only[hidden] { display: none; }
+
+/* ---- settings pages: cards side by side on a laptop, one under another on a phone ---- */
+.settings {
+  display: grid; gap: 16px; align-items: start; max-width: 1120px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 760px) { .settings { grid-template-columns: minmax(0, 1fr); } }
+.settings [hidden] { display: none !important; }
+.group { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.group > h2, .group h2 { margin-bottom: 0; }
+.group > h2 + .muted { margin-top: -8px; }
+.group h2.sub { font-size: 17px; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.wide { grid-column: 1 / -1; }
+.share-row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.share-row .field { min-width: min(100%, 300px); }
+.pin-card { max-width: 1120px; }
+.pin-row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.screen-card { grid-template-columns: 1fr auto auto auto; align-items: center; gap: 12px 24px; }
+.screen-card .field { grid-auto-flow: column; align-items: center; gap: 8px; }
+.screen-card .field input { width: 130px; }
+.screen-card .wide-note { grid-column: 1 / -1; }
+@media (max-width: 860px) {
+  .screen-card { grid-template-columns: 1fr; }
+  .screen-card .button { justify-self: start; }
+}
+
+/* the save button stays in reach while you scroll */
+.savebar {
+  grid-column: 1 / -1; justify-self: start; position: sticky; bottom: 14px; z-index: 4;
+  display: flex; align-items: center; gap: 12px; padding: 8px 18px 8px 8px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(20, 35, 30, 0.16);
+}
+.savebar .unsaved { display: none; color: var(--gold); font-weight: 600; font-size: 14px; }
+.savebar.dirty { border-color: var(--gold); }
+.savebar.dirty .unsaved { display: inline; }
+.savebar.dirty .saved { display: none; }
+.savebar:not(.dirty) .saved:empty::before { content: "Everything is saved"; color: var(--lichen); font-weight: 500; font-size: 14px; }
+
+/* one theme, or themes taking turns */
+.theme-controls { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; }
+.segmented { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--mist); }
+.segmented label { cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented span { display: block; padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; color: var(--lichen); white-space: nowrap; }
+.segmented input:checked + span { background: var(--eucalyptus); color: var(--on-eucalyptus); }
+.segmented input:focus-visible + span { outline: 2px solid var(--heather); outline-offset: 2px; }
+
+.theme-picker { display: grid; gap: 18px; }
+.theme-group-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.theme-group-head h3 { margin: 0; font: 700 13px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--lichen); }
+.theme-group-head .text-button { padding: 0; font-size: 13px; }
+.theme-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); }
+.theme-card {
+  position: relative; display: grid; gap: 7px; align-content: start; text-align: left; cursor: pointer;
+  padding: 7px 7px 9px; border: 2px solid var(--line); border-radius: 14px;
+  background: var(--paper); color: inherit; font: inherit;
+}
+.theme-card:hover { border-color: var(--lichen); }
+.theme-card[aria-pressed="true"] { border-color: var(--eucalyptus); background: var(--eucalyptus-soft); }
+.theme-card[aria-pressed="true"]::after {
+  content: "\2713"; position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--eucalyptus); color: var(--on-eucalyptus); font-weight: 700; font-size: 14px;
+}
+.theme-card.now .theme-swatch { outline: 2px solid var(--gold); outline-offset: 2px; }
+.theme-card.now .theme-name::after { content: " \00b7 on screen"; color: var(--gold); font-weight: 600; }
+/* a tiny picture of the screen: backdrop, title line, a framed photo */
+.theme-swatch { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--a); overflow: hidden; }
+.theme-swatch::before { content: ""; position: absolute; top: 12%; left: 32%; right: 32%; height: 7%; border-radius: 99px; background: var(--c); }
+.theme-swatch::after { content: ""; position: absolute; top: 30%; bottom: 14%; left: 30%; right: 30%; background: rgba(255, 255, 255, 0.92); box-shadow: 3px 3px 0 var(--b); }
+.theme-name { font-weight: 600; font-size: 13.5px; line-height: 1.25; padding: 0 3px; }
+.theme-note { color: var(--lichen); font-size: 12px; line-height: 1.25; padding: 0 3px; }
