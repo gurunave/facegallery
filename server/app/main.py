@@ -10,6 +10,7 @@ import json
 import secrets
 import logging
 import os
+import random
 import re
 import tempfile
 import threading
@@ -295,6 +296,42 @@ class LiveShowIn(BaseModel):
     only: bool = Field(False, description="Keep showing just these photos until this is called again")
 
 
+# Every look the live screen has (static/live.js THEMES and the admin page's list must match).
+LiveTheme = Literal[
+        "christmas", "frost", "starlight", "candycane", "fireside", "plain", "gold", "party", "bright", "elmeasure",
+        "elx-snow", "elx-lights", "elx-star", "elx-pine", "elx-baubles", "elx-gift", "elx-skyline", "elx-circuit", "elx-white", "elx-wreath", "elx-candy", "elx-aurora",
+]
+
+
+def theme_now(cfg: "AdminConfig", now: float | None = None) -> tuple[str, int | None]:
+    """The look the live screen shows at this moment, and the seconds until it changes (None: it stays).
+
+    It depends only on the clock, so every screen changes at the same time and a restart keeps the place."""
+    themes = list(dict.fromkeys(cfg.live_theme_set))
+    if cfg.live_theme_mode != "rotate" or not themes:
+        return cfg.live_theme, None
+    if len(themes) == 1:
+        return themes[0], None
+    span = cfg.live_theme_minutes * 60
+    now = time.time() if now is None else now
+    slot = int(now // span)
+    left = max(1, int(span - now % span))
+    count = len(themes)
+    if cfg.live_theme_order == "order" or count == 2:
+        return themes[slot % count], left
+
+    def shuffled(cycle: int) -> list[str]:
+        order = themes[:]
+        random.Random(cycle * 7919 + count).shuffle(order)
+        return order
+
+    cycle, place = divmod(slot, count)
+    order = shuffled(cycle)
+    if order[0] == shuffled(cycle - 1)[-1]:  # never the same look twice in a row
+        order[0], order[1] = order[1], order[0]
+    return order[place], left
+
+
 class AdminConfig(BaseModel):
     """Settings changed from the web admin page, kept in the database."""
 
@@ -311,10 +348,13 @@ class AdminConfig(BaseModel):
     live_pin: str = Field("", max_length=32)
     live_interval: int = Field(7, ge=3, le=120)
     live_starred_only: bool = False
-    live_theme: Literal[
-        "christmas", "frost", "starlight", "candycane", "fireside", "plain", "gold", "party", "bright", "elmeasure",
-        "elx-snow", "elx-lights", "elx-star", "elx-pine", "elx-baubles", "elx-gift", "elx-skyline", "elx-circuit", "elx-white", "elx-wreath", "elx-candy", "elx-aurora",
-    ] = "christmas"
+    live_theme: LiveTheme = "christmas"
+    # one: always live_theme. rotate: the screen changes between the looks in live_theme_set,
+    # each staying for live_theme_minutes, in the order given or shuffled.
+    live_theme_mode: Literal["one", "rotate"] = "one"
+    live_theme_set: list[LiveTheme] = Field(default_factory=list, max_length=60)
+    live_theme_minutes: int = Field(5, ge=1, le=240)
+    live_theme_order: Literal["order", "random"] = "order"
     live_title: str = Field("", max_length=120)
     live_message: str = Field("", max_length=200)
     # single: one photo at a time; mosaic: a wall of photos; mixed: mostly single, a wall now and then;
@@ -358,6 +398,10 @@ class AdminConfigUpdate(BaseModel):
     live_interval: int | None = None
     live_starred_only: bool | None = None
     live_theme: str | None = None
+    live_theme_mode: str | None = None
+    live_theme_set: list[str] | None = None
+    live_theme_minutes: int | None = None
+    live_theme_order: str | None = None
     live_title: str | None = None
     live_message: str | None = None
     live_layout: str | None = None
@@ -962,12 +1006,14 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         status, scope = live_status(request, cfg)
         if admin_viewer(request) and status != "off":
             status, scope = "open", None
+        theme, theme_left = theme_now(cfg)
         return {
             "status": status,
             "pin_scope": scope,
             "interval": cfg.live_interval,
             "starred_only": cfg.live_starred_only,
-            "theme": cfg.live_theme,
+            "theme": theme,
+            "theme_next_in": theme_left,
             "title": cfg.live_title,
             "message": cfg.live_message,
             "layout": cfg.live_layout,

@@ -193,6 +193,7 @@ async function loadConfig() {
 
 async function saveConfig(changes, form) {
   state.config = (await api("/admin/settings", { method: "PUT", body: changes })).body;
+  form?.querySelector(".savebar")?.classList.remove("dirty");
   const saved = form?.querySelector(".saved");
   if (saved) {
     saved.textContent = "Saved";
@@ -1102,6 +1103,17 @@ async function fillLive() {
   f.live_interval.value = c.live_interval;
   f.live_starred_only.checked = c.live_starred_only;
   f.live_theme.value = c.live_theme;
+  f.live_theme_mode.value = c.live_theme_mode;
+  f.live_theme_minutes.value = String(c.live_theme_minutes);
+  if (!f.live_theme_minutes.value) { // a time that isn't in the list (set some other way)
+    f.live_theme_minutes.add(new Option(`${c.live_theme_minutes} minutes`, String(c.live_theme_minutes)));
+    f.live_theme_minutes.value = String(c.live_theme_minutes);
+  }
+  f.live_theme_order.value = c.live_theme_order;
+  themes.turns = new Set(c.live_theme_set);
+  themes.now = null;
+  renderThemes();
+  showThemeNow().catch(() => {});
   f.live_title.value = c.live_title;
   f.live_message.value = c.live_message;
   f.live_layout.value = c.live_layout;
@@ -1112,6 +1124,149 @@ async function fillLive() {
   for (const box of $("music-songs").querySelectorAll("input")) box.checked = c.live_music_songs.includes(box.value);
   showMusic();
   loadMusic().catch(failed);
+  $("live-form").querySelector(".savebar").classList.remove("dirty");
+}
+
+// ---- live screen themes: one theme, or several taking turns ---------------------------------
+
+// Three colours for each theme's little picture: backdrop, frame, title.
+const THEME_COLOURS = {
+  christmas: ["#0e2219", "#e2bd72", "#f3ecdf"], frost: ["#0b2140", "#2fe0b0", "#bfe6ff"],
+  starlight: ["#0a1230", "#f5e6b3", "#ffffff"], candycane: ["#fff3f0", "#d42a3c", "#2e9e6b"],
+  fireside: ["#2a1408", "#f2b866", "#f7e3c4"], elmeasure: ["#004ea2", "#55ce77", "#ffffff"],
+  "elx-snow": ["#0a5ab5", "#aadcff", "#ffffff"], "elx-lights": ["#011d3f", "#55ce77", "#39aaff"],
+  "elx-star": ["#011530", "#ffd98a", "#55ce77"], "elx-pine": ["#01305f", "#29a35a", "#ffffff"],
+  "elx-baubles": ["#004ea2", "#55ce77", "#39aaff"], "elx-gift": ["#013a7a", "#55ce77", "#6fe08e"],
+  "elx-skyline": ["#010f24", "#55ce77", "#ffe2a3"], "elx-circuit": ["#011d3f", "#39aaff", "#55ce77"],
+  "elx-white": ["#eaf4ff", "#004ea2", "#29a35a"], "elx-wreath": ["#0059b8", "#29a35a", "#ffffff"],
+  "elx-candy": ["#004ea2", "#55ce77", "#ffffff"], "elx-aurora": ["#010b1c", "#55ce77", "#39aaff"],
+  gold: ["#121110", "#e6c378", "#f6efe1"], party: ["#1a0b2e", "#ff5fc8", "#19d3e6"],
+  bright: ["#fbf7f1", "#e8614a", "#2a2622"], plain: ["#1b2420", "#5d6f63", "#c9bfae"],
+};
+const themes = { turns: new Set(), now: null }; // the themes that take turns; the one on the screen now
+
+function themeForm() {
+  return $("live-form").elements;
+}
+
+// The hidden <select name="live_theme"> is the list of themes; the cards are drawn from it.
+function themeGroups() {
+  return [...themeForm().live_theme.querySelectorAll("optgroup")].map((group) => ({
+    label: group.label,
+    items: [...group.querySelectorAll("option")].map((o) => {
+      const [, name, note] = o.textContent.match(/^(.*?)(?:\s*\((.*)\))?$/);
+      return { value: o.value, name, note: note || "" };
+    }),
+  }));
+}
+
+function themeLabel(value) {
+  for (const group of themeGroups()) for (const item of group.items) if (item.value === value) return item.name;
+  return value;
+}
+
+function renderThemes() {
+  const f = themeForm();
+  const turns = f.live_theme_mode.value === "rotate";
+  for (const el of $("live-form").querySelectorAll("[data-theme-mode]")) el.hidden = !turns;
+  $("theme-hint").textContent = turns
+    ? `Tick the themes that take turns on the screen (${themes.turns.size} ticked).`
+    : "Tap the theme you want on the screen.";
+  const picker = $("theme-picker");
+  picker.replaceChildren();
+  for (const group of themeGroups()) {
+    const box = document.createElement("div");
+    const head = document.createElement("div");
+    head.className = "theme-group-head";
+    const title = document.createElement("h3");
+    title.textContent = group.label;
+    head.append(title);
+    if (turns) {
+      const all = group.items.every((item) => themes.turns.has(item.value));
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "text-button";
+      toggle.textContent = all ? "Untick all" : "Tick all";
+      toggle.addEventListener("click", () => {
+        for (const item of group.items) if (all) themes.turns.delete(item.value); else themes.turns.add(item.value);
+        themesChanged();
+      });
+      head.append(toggle);
+    }
+    const grid = document.createElement("div");
+    grid.className = "theme-grid";
+    for (const item of group.items) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "theme-card";
+      card.dataset.theme = item.value;
+      card.classList.toggle("now", themes.now === item.value);
+      card.setAttribute("aria-pressed", String(turns ? themes.turns.has(item.value) : f.live_theme.value === item.value));
+      const [a, b, c] = THEME_COLOURS[item.value] || ["#26332e", "#40705f", "#edf1ef"];
+      const swatch = document.createElement("span");
+      swatch.className = "theme-swatch";
+      swatch.style.cssText = `--a:${a};--b:${b};--c:${c}`;
+      const name = document.createElement("span");
+      name.className = "theme-name";
+      name.textContent = item.name;
+      const note = document.createElement("span");
+      note.className = "theme-note";
+      note.textContent = item.note;
+      card.append(swatch, name, note);
+      card.addEventListener("click", () => {
+        if (!turns) f.live_theme.value = item.value;
+        else if (themes.turns.has(item.value)) themes.turns.delete(item.value);
+        else themes.turns.add(item.value);
+        themesChanged();
+      });
+      grid.append(card);
+    }
+    box.append(head, grid);
+    picker.append(box);
+  }
+}
+
+function themesChanged() {
+  renderThemes();
+  $("live-form").querySelector(".savebar").classList.add("dirty");
+}
+
+for (const radio of $("live-form").querySelectorAll('[name="live_theme_mode"]')) {
+  radio.addEventListener("change", () => {
+    // first time on "take turns": start with the group of the theme in use
+    if (radio.value === "rotate" && radio.checked && !themes.turns.size) {
+      const current = themeForm().live_theme.value;
+      const group = themeGroups().find((g) => g.items.some((item) => item.value === current));
+      for (const item of group?.items || []) themes.turns.add(item.value);
+    }
+    renderThemes();
+  });
+}
+
+// The chosen themes in the order they are listed on the page.
+function themeTurns() {
+  return themeGroups().flatMap((g) => g.items.map((item) => item.value)).filter((value) => themes.turns.has(value));
+}
+
+async function showThemeNow() {
+  const live = (await api("/live/config")).body;
+  themes.now = live.theme;
+  const c = state.config;
+  let text = !c.live_enabled ? "The live screen is off." : `On the screen now: ${themeLabel(live.theme)}.`;
+  if (c.live_enabled && live.theme_next_in) {
+    const minutes = Math.max(1, Math.round(live.theme_next_in / 60));
+    text += ` The next theme comes in about ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+  }
+  $("live-now").textContent = text;
+  renderThemes();
+}
+
+// "Not saved yet" beside the Save button as soon as something on a settings page changes.
+for (const id of ["live-form", "access-form"]) {
+  const form = $(id);
+  const dirty = () => form.querySelector(".savebar").classList.add("dirty");
+  form.addEventListener("input", dirty);
+  form.addEventListener("change", dirty);
 }
 
 // ---- live screen music ------------------------------------------------------------------------
@@ -1254,6 +1409,11 @@ $("music-input").addEventListener("change", (e) => uploadMusic(e.target.files));
 $("live-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target.elements;
+  const turns = themeTurns();
+  if (f.live_theme_mode.value === "rotate" && turns.length < 2) {
+    toast("Tick at least two themes to take turns, or choose \"One theme\".", true);
+    return;
+  }
   try {
     await saveConfig(
       {
@@ -1262,6 +1422,10 @@ $("live-form").addEventListener("submit", async (e) => {
         live_interval: Number(f.live_interval.value) || 7,
         live_starred_only: f.live_starred_only.checked,
         live_theme: f.live_theme.value,
+        live_theme_mode: f.live_theme_mode.value,
+        live_theme_set: turns,
+        live_theme_minutes: Number(f.live_theme_minutes.value) || 5,
+        live_theme_order: f.live_theme_order.value,
         live_title: f.live_title.value,
         live_message: f.live_message.value,
         live_layout: f.live_layout.value,
@@ -1276,6 +1440,7 @@ $("live-form").addEventListener("submit", async (e) => {
       },
       e.target,
     );
+    showThemeNow().catch(() => {});
   } catch (err) { failed(err); }
 });
 

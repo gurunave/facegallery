@@ -84,6 +84,11 @@ working notes for developing and maintaining it.
   gallery access, live screen, events, people (rename/merge/delete/zip), merge faces, overview.
   Merge faces (`/admin/look-alikes`): cosine similarity of people's mean embeddings; pairs
   from half of `FACE_MATCH_THRESHOLD` up, minus the `not_same` table (carried over on merge).
+  Themes can take turns (`live_theme_mode` `rotate`, `live_theme_set`, `live_theme_minutes`, `live_theme_order`):
+  `theme_now()` in `main.py` works the current theme out from the clock, so `/live/config` gives every screen the
+  same one; the live page dips to dark (`#veil`) when it changes.
+  The settings pages (Gallery access, Live screen) are cards in a two-column `.settings` grid with a sticky
+  Save bar; the theme cards are drawn by `admin.js` from the hidden `<select name="live_theme">`.
 - Check UI changes in a real browser at a phone size (e.g. 390×844) and a laptop size
   (1440×900); Playwright works well for screenshots.
 

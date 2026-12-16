@@ -573,6 +573,10 @@ body:has(.offline:not([hidden])) .music-now { top: calc(4vmin + 2.6em); }
 body.awake { cursor: auto; }
 body.awake .fullscreen, .fullscreen:focus-visible { opacity: 1; }
 
+/* covers the screen for a moment while one look changes to the next */
+.veil { position: fixed; inset: 0; z-index: 40; background: #03070d; opacity: 0; pointer-events: none; transition: opacity 600ms ease; }
+.veil.on { opacity: 1; }
+
 /* ---- themes ----------------------------------------------------------- */
 /* The tree and baubles belong to the Gratitude look; lights, holly and the gift ribbon
    also dress some of the other Christmas looks. */
