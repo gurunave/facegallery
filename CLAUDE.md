@@ -53,6 +53,13 @@ working notes for developing and maintaining it.
 - Admin settings (gallery open/closed/PIN/expiry, downloads, approval mode, live screen
   on/off, PIN, speed, starred-only, theme, title, message, countdown) are rows in the
   `settings` table, edited from `/admin` via `GET/PUT /admin/settings`.
+- Many guests at once (tested with 400 simulated phones): `/photos`, `/persons` and `/event`
+  answers are built once and reused until `store.version` changes (it goes up on every
+  commit; `Answers` in `main.py`), and carry an ETag so an unchanged list is a 304. Every
+  write must go through `store.db.commit()` for that to stay correct. Photos of a gallery
+  open to everyone are `public` (`IMAGE_SHARE`) so Cloudflare can keep them (needs a cache
+  rule, see README); with a PIN, an end date or a hidden photo they stay `private`.
+  One process only: the countdown, PIN lockouts and these answers live in memory.
 - The server runs behind Cloudflare Tunnel in production with `--proxy-headers
   --forwarded-allow-ips 127.0.0.1`, so the PIN lockout sees each guest's real address.
   Keep that working when touching auth.
@@ -66,14 +73,14 @@ working notes for developing and maintaining it.
   suggestions (host approves).
 - **Live `/live`**: for a TV. New photos show first ("Just taken"), then cycles the latest
   ones. Themes: Attitude of Gratitude, Winter Wonderland, Silent Night, Merry & Bright,
-  Warm Wishes (animated Christmas), plus Gold, Party, Bright, Plain; layouts (single, photo wall, mixed, Polaroid pile, side by side, filmstrip, person spotlight), photo size (normal, large, full screen),
+  Warm Wishes (animated Christmas), plus Elmeasure (company blue and green, green square frames, logo top left from `static/elmeasure-logo.svg`), Gold, Party, Bright, Plain; layouts (single, photo wall, mixed, Polaroid pile, side by side, filmstrip, person spotlight), photo size (normal, large, full screen),
   names, counter, countdown banner, QR to the gallery, kiosk keep-awake/fullscreen.
   Design for 1080p viewed across a room; test themes at 1920×1080.
   Rotation: whole event (`pool`, refetched every 60 s, latest 30 merged in each poll) dealt
   from a shuffled deck; every photo is fetched and decoded (`ready()`) before its frame shows.
   Background music: `carols.js` (Web Audio music box, tunes as note strings; also used by the
   admin "Listen here") or host files in `DATA_DIR/music` via `/admin/music`.
-- **Admin `/admin`**: PIN sign-in (cookie). Photos (approve/hide/star/delete, bulk, group by),
+- **Admin `/admin`**: PIN sign-in (cookie; the PIN can be changed under Gallery access, kept in the `settings` table until `ADMIN_PIN` in the env file changes). Photos (approve/hide/star/delete, bulk, group by; selected photos can be sent to the live screen: "show next" or "only these", `POST /live/show`, kept in memory and read by the screen through `/live/pulse`),
   gallery access, live screen, events, people (rename/merge/delete/zip), merge faces, overview.
   Merge faces (`/admin/look-alikes`): cosine similarity of people's mean embeddings; pairs
   from half of `FACE_MATCH_THRESHOLD` up, minus the `not_same` table (carried over on merge).

@@ -6,18 +6,48 @@ from tests.conftest import identity, upload
 
 RED, GREEN = (255, 0, 0), (0, 255, 0)
 KEEP_PRIVATE = "private, max-age=31536000, immutable"
+KEEP_SHARED = "public, max-age=31536000, s-maxage=86400, immutable"
 
 
-def test_tagged_images_are_kept_by_the_browser_only(client, engine):
+def image_urls(client, photo):
+    person = client.get("/persons?include_hidden=true").json()[0]
+    return (photo["url"], photo["preview_url"], photo["faces"][0]["thumb_url"], person["cover_url"])
+
+
+def test_tagged_images_of_an_open_gallery_may_be_kept_by_cloudflare(client, engine):
     engine.register(RED, [identity(1)])
     photo = upload(client, RED).json()
-    person = client.get("/persons").json()[0]
-    for url in (photo["url"], photo["preview_url"], photo["faces"][0]["thumb_url"], person["cover_url"]):
+    for url in image_urls(client, photo):
         assert "?v=" in url
         r = client.get(url)
         assert r.status_code == 200
-        # "private": Cloudflare never keeps a photo, so gallery PINs and hiding still apply.
-        assert r.headers["cache-control"] == KEEP_PRIVATE, url
+        assert r.headers["cache-control"] == KEEP_SHARED, url
+
+
+def test_tagged_images_are_kept_by_the_browser_only_when_the_gallery_is_not_open_to_all(client, engine):
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED).json()
+    urls = image_urls(client, photo)
+    for change in ({"gallery_pin": "2468"}, {"gallery_pin": "", "gallery_expires_at": "2999-01-01T00:00:00Z"}):
+        assert client.put("/admin/settings", json=change).status_code == 200
+        if change.get("gallery_pin"):
+            assert client.post("/access", json={"pin": "2468"}).status_code == 204
+        for url in urls:
+            r = client.get(url)
+            assert r.status_code == 200
+            # "private": Cloudflare never keeps a photo, so the PIN or end date still applies.
+            assert r.headers["cache-control"] == KEEP_PRIVATE, (change, url)
+
+
+def test_a_hidden_photo_is_never_kept_by_cloudflare(client, engine):
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED).json()
+    urls = image_urls(client, photo)
+    client.patch(f"/photos/{photo['id']}", json={"hidden": True})
+    for url in urls:
+        r = client.get(url)
+        # Guests get "not found"; an admin who can still open it gets a private copy.
+        assert r.status_code == 404 or r.headers["cache-control"] == KEEP_PRIVATE, url
 
 
 def test_untagged_or_wrong_tag_images_are_checked_every_time(client, engine):
@@ -52,7 +82,7 @@ def test_pages_link_tagged_scripts_that_are_kept_for_a_year(client):
     # The live page also loads carols.js (its background music).
     for page, scripts in (("/", 2), ("/live", 3)):
         r = client.get(page)
-        assert r.headers["cache-control"] == "no-cache"
+        assert r.headers["cache-control"] == "private, no-cache"
         links = re.findall(r'"(/static/[^"]+\.(?:js|css)\?v=[0-9a-f]+)"', r.text)
         assert len(links) == scripts, page
         for link in links:
@@ -64,8 +94,8 @@ def test_pages_link_tagged_scripts_that_are_kept_for_a_year(client):
 
 
 def test_static_without_the_current_tag_is_checked(client):
-    assert client.get("/static/gallery.js").headers["cache-control"] == "no-cache"
-    assert client.get("/static/gallery.js?v=old").headers["cache-control"] == "no-cache"
+    assert client.get("/static/gallery.js").headers["cache-control"] == "private, no-cache"
+    assert client.get("/static/gallery.js?v=old").headers["cache-control"] == "private, no-cache"
     assert client.get("/static/fonts/Figtree.woff2").headers["cache-control"] == "public, max-age=2592000"
 
 
@@ -105,3 +135,11 @@ def test_copies_are_made_at_upload_and_removed_with_the_photo(client, engine, tm
     client.get(photo["preview_url"])  # a JPEG copy too
     assert client.delete(f"/photos/{pid}").status_code == 204
     assert not [p for p in thumbs.iterdir() if p.suffix in (".jpg", ".webp")]
+
+
+def test_answers_without_their_own_rule_are_never_kept_by_a_shared_cache(client, engine):
+    engine.register(RED, [identity(1)])
+    photo = upload(client, RED)
+    assert photo.headers["cache-control"] == "private, no-cache"
+    for url in ("/health", "/access", "/live/config", "/live/pulse", "/admin/settings", "/events", "/nothing-here"):
+        assert client.get(url).headers["cache-control"] == "private, no-cache", url

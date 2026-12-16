@@ -388,3 +388,11 @@ kbd {
   .pair-face-main { width: 112px; height: 112px; }
   .pair-face-small { width: 32px; height: 32px; }
 }
+
+/* The live screen is held to photos the host picked. */
+.live-only {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin: 0 0 12px; padding: 10px 14px; border-radius: 14px;
+  background: #fff4d6; color: #5a4300; font-weight: 600;
+}
+.live-only[hidden] { display: none; }

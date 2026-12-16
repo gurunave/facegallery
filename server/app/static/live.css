@@ -579,6 +579,7 @@ body.awake .fullscreen, .fullscreen:focus-visible { opacity: 1; }
 body:not(.theme-christmas) .deco,
 body:not(.theme-christmas):not(.theme-fireside) .lights,
 body.theme-plain .sprig, body.theme-gold .sprig, body.theme-party .sprig, body.theme-bright .sprig,
+body.theme-elmeasure .sprig, body.theme-elmeasure .ribbon,
 body.theme-plain .ribbon, body.theme-gold .ribbon, body.theme-party .ribbon, body.theme-bright .ribbon,
 body.theme-frost .ribbon, body.theme-starlight .ribbon { display: none; }
 
@@ -680,6 +681,72 @@ body.theme-bright .code { box-shadow: 0 1.6vmin 4vmin rgba(60, 40, 20, 0.18); }
 body.theme-bright .countdown { background: radial-gradient(circle, rgba(255, 255, 255, 0.4), rgba(251, 247, 241, 0.85)); }
 body.theme-bright .live-pin input { background: #fff; }
 body.theme-bright .waiting-mark svg { filter: none; }
+
+/* elmeasure: the company's look. Royal blue into navy, bright green highlights, white bold
+   type, and the green square outline from its posters as the photo frame. */
+body.theme-elmeasure {
+  --gold: #55ce77;
+  --gold-deep: #29a35a;
+  --cranberry: #1079d4;
+  --cranberry-deep: #004ea2;
+  --on-backdrop: #ffffff;
+  --soft: #b2c7e5;
+  --paper: #ffffff;
+  --ink: #013165;
+  --muted: #667085;
+  --frame: #55ce77;
+  --glow: rgba(57, 170, 255, 0.75);
+  background:
+    radial-gradient(rgba(170, 218, 255, 0.16) 0.22vmin, transparent 0.26vmin) 0 0 / 4.2vmin 4.2vmin,
+    radial-gradient(ellipse 75% 60% at 50% 46%, rgba(57, 170, 255, 0.34), transparent 72%),
+    linear-gradient(135deg, #013165 0%, #004ea2 48%, #0059b8 74%, #012852 100%);
+}
+body.theme-elmeasure .snow { display: none; }
+.brand-logo { display: none; }
+body.theme-elmeasure .brand-logo {
+  display: block; position: fixed; z-index: 3; top: 3.4vmin; left: 3vw;
+  height: clamp(28px, 5.6vmin, 84px); width: auto;
+  filter: drop-shadow(0 0.3vmin 1.2vmin rgba(1, 24, 52, 0.6));
+}
+/* two big green square outlines in opposite corners, drifting very slowly */
+body.theme-elmeasure::before, body.theme-elmeasure::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  width: 34vmin; height: 34vmin;
+  border: 1.1vmin solid #55ce77;
+  opacity: 0.5;
+  pointer-events: none;
+  transition: opacity 900ms ease;
+  animation: el-drift 16s ease-in-out infinite alternate;
+}
+body.theme-elmeasure::before { left: -9vmin; bottom: 27vmin; }
+body.theme-elmeasure::after { right: -9vmin; top: 9vmin; border-color: #39aaff; animation-delay: -8s; }
+body.theme-elmeasure.walling::before, body.theme-elmeasure.walling::after { opacity: 0.18; }
+@keyframes el-drift { to { transform: translate(3vmin, -2.4vmin); } }
+body.theme-elmeasure .theme-kicker { color: #ffffff; font-weight: 700; letter-spacing: 0.26em; }
+body.theme-elmeasure .theme-kicker::before, body.theme-elmeasure .theme-kicker::after {
+  content: ""; width: 1.5vmin; height: 1.5vmin; background: #55ce77;
+}
+body.theme-elmeasure .theme-title {
+  font-family: "Figtree", system-ui, sans-serif; font-weight: 800; letter-spacing: -0.02em;
+  text-shadow: 0 0.4vmin 2.4vmin rgba(1, 40, 82, 0.55);
+}
+body.theme-elmeasure .theme-title em { font-style: normal; font-weight: 800; color: #55ce77; }
+body.theme-elmeasure .thanks { font: 500 clamp(16px, 2.2vmin, 30px)/1.3 "Figtree", system-ui, sans-serif; color: #d6e6fb; }
+/* the frame: a white edge, then the green square stepping out behind the photo */
+body.theme-elmeasure .shot, body.theme-elmeasure .half img {
+  filter: drop-shadow(0 0 0.45vmin #fff) drop-shadow(0 0 0.45vmin #fff)
+    drop-shadow(1.3vmin 1.3vmin 0 #55ce77) drop-shadow(0 2.2vmin 4vmin rgba(1, 24, 52, 0.6));
+}
+body.theme-elmeasure .cell { box-shadow: 0 0 0 0.45vmin #fff, 0.9vmin 0.9vmin 0 0.45vmin #55ce77, 0 1.6vmin 3vmin rgba(1, 24, 52, 0.5); }
+body.theme-elmeasure .tag { background: #55ce77; color: #013165; font-weight: 700; box-shadow: 0 0.6vmin 2vmin rgba(1, 24, 52, 0.45); }
+body.theme-elmeasure .tag span { color: #013165; }
+body.theme-elmeasure .code { border-radius: 0.8vmin; box-shadow: 1.1vmin 1.1vmin 0 #55ce77, 0 1.6vmin 4vmin rgba(1, 24, 52, 0.5); }
+body.theme-elmeasure .spot-name, body.theme-elmeasure .waiting-title,
+body.theme-elmeasure .event, body.theme-elmeasure .code-title { font-family: "Figtree", system-ui, sans-serif; font-weight: 700; }
+body.theme-elmeasure .print { box-shadow: 1vmin 1vmin 0 #55ce77, 0 2.2vmin 5vmin rgba(1, 24, 52, 0.55); }
+body.theme-elmeasure .countdown { background: radial-gradient(circle, rgba(0, 78, 162, 0.55), rgba(1, 40, 82, 0.9)); }
 
 /* ---- animated Christmas scenery (frost, starlight, candycane, fireside) ----
    Built for a TV across the room: big, slow shapes, and only transform and opacity
@@ -984,7 +1051,8 @@ body.size-full.filmstrip .shot { height: calc(100% - var(--bar-h) - 16vh); top: 
 @media (prefers-reduced-motion: reduce) {
   .shot { transition: opacity 300ms linear; transform: none; }
   .waiting-mark, .bulb, .snow::before, .snow::after, .hang, .tree-lights circle,
-  body.theme-party::before, body.theme-party::after, .countdown-num { animation: none; }
+  body.theme-party::before, body.theme-party::after,
+  body.theme-elmeasure::before, body.theme-elmeasure::after, .countdown-num { animation: none; }
   .fx > span, .fx > span > span, .stripe i { animation: none; }
   .flake, .sprinkle, .shooting, .ember { display: none; }
   .cell img { transition: opacity 300ms linear; transform: none; }

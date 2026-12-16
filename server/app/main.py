@@ -6,11 +6,13 @@ Run from the server/ folder:
 import hashlib
 import hmac
 import io
+import json
 import secrets
 import logging
 import os
 import re
 import tempfile
+import threading
 import time
 import uuid
 import zipfile
@@ -35,7 +37,7 @@ try:  # iPhone photos (HEIC), for uploads from the admin page
     register_heif_opener()
 except ImportError:  # optional: without it, HEIC files are refused as "not an image"
     pass
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 from starlette.background import BackgroundTask
 
 from .auth import HEADER, PinGuard
@@ -73,14 +75,77 @@ REQUEST_WINDOW = 3600  # ... per this many seconds
 # changes, so browsers (and, for scripts and styles, Cloudflare) can keep them for a long
 # time. An address without the right tag is checked with the server every time.
 YEAR = 365 * 24 * 3600
-# Photos stay "private": only the guest's own browser keeps them, never Cloudflare, so a
-# gallery PIN, a closed gallery or a hidden photo still applies to everyone else.
+# Photos stay "private" when the gallery has a PIN, an end date or is closed, and when a
+# photo is hidden: only the guest's own browser keeps them, never Cloudflare.
 IMAGE_KEEP = f"private, max-age={YEAR}, immutable"
+# A gallery open to everyone: Cloudflare may keep a photo for a day and hand it to the next
+# guest itself (it needs a cache rule for that, see the README), so hundreds of phones
+# don't all fetch it from this server.
+IMAGE_SHARE = f"public, max-age={YEAR}, s-maxage=86400, immutable"
 IMAGE_CHECK = "private, no-cache"
 STATIC_KEEP = f"public, max-age={YEAR}, immutable"
 # Fonts are linked from the CSS without a tag. They never change (a new font gets a new name).
 FONT_KEEP = "public, max-age=2592000"
-CHECK = "no-cache"
+# "private" everywhere else: a Cloudflare cache rule that is set too wide must never keep a
+# page, a list or a setting and hand it to someone else.
+CHECK = "private, no-cache"
+
+
+class NeverShared:
+    """Answers that say nothing about caching (most of the API) are marked private, so no
+    cache between the server and the guest keeps them."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def marked(message):
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                if not any(name.lower() == b"cache-control" for name, _ in headers):
+                    headers.append((b"cache-control", CHECK.encode()))
+            await send(message)
+
+        await self.app(scope, receive, marked)
+
+
+class Answers:
+    """Lists that many guests ask for every few seconds (photos, people), worked out once and
+    reused until something in the database changes."""
+
+    def __init__(self, store: Store):
+        self.store = store
+        self.items: dict = {}
+        self.lock = threading.Lock()
+
+    def get(self, key, make):
+        """make() -> (bytes, headers). Returns (etag, bytes, headers)."""
+        version = self.store.version
+        hit = self.items.get(key)
+        if hit and hit[0] == version:
+            return hit[1]
+        with self.lock:  # one guest works it out, the others wait for that answer
+            version = self.store.version
+            hit = self.items.get(key)
+            if hit and hit[0] == version:
+                return hit[1]
+            body, headers = make()
+            answer = (f'"{hashlib.sha1(body).hexdigest()[:20]}"', body, headers)
+            if len(self.items) > 300:
+                self.items.clear()
+            self.items[key] = (version, answer)
+            return answer
+
+    def reply(self, request: Request, key, make) -> Response:
+        etag, body, headers = self.get(key, make)
+        # Browsers keep the answer and ask "still the same?": then nothing is sent again.
+        headers = {**headers, "ETag": etag, "Cache-Control": "private, no-cache"}
+        if etag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        return Response(body, media_type="application/json", headers=headers)
 
 
 def file_version(filename: str) -> str:
@@ -220,6 +285,16 @@ class BulkIn(BaseModel):
     action: Literal["hide", "show", "approve", "star", "unstar", "delete"]
 
 
+class AdminPinIn(BaseModel):
+    current: str = Field("", max_length=64)
+    new: str = Field(min_length=4, max_length=32)
+
+
+class LiveShowIn(BaseModel):
+    ids: list[int] = Field(default=[], max_length=100)
+    only: bool = Field(False, description="Keep showing just these photos until this is called again")
+
+
 class AdminConfig(BaseModel):
     """Settings changed from the web admin page, kept in the database."""
 
@@ -237,7 +312,7 @@ class AdminConfig(BaseModel):
     live_interval: int = Field(7, ge=3, le=120)
     live_starred_only: bool = False
     live_theme: Literal[
-        "christmas", "frost", "starlight", "candycane", "fireside", "plain", "gold", "party", "bright"
+        "christmas", "frost", "starlight", "candycane", "fireside", "plain", "gold", "party", "bright", "elmeasure"
     ] = "christmas"
     live_title: str = Field("", max_length=120)
     live_message: str = Field("", max_length=200)
@@ -368,12 +443,13 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     settings = settings or Settings()
     engine = engine or InsightFaceEngine(settings.face_model)
     store = Store(settings.data_dir)
-    guard = PinGuard(settings.admin_pin)
+    guard = PinGuard(store.admin_pin(settings.admin_pin))
     # Each web PIN gets its own lockout, so guessing one doesn't lock the booth out.
     gallery_guard = PinGuard("")
     live_guard = PinGuard("")
 
     app = FastAPI(title="facegallery", version="0.2.0")
+    app.add_middleware(NeverShared)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -382,12 +458,18 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         expose_headers=["X-Total-Count", "Content-Disposition"],
     )
     app.state.store = store
+    answers = Answers(store)
+    photo_list = TypeAdapter(list[PhotoOut])
+    person_list = TypeAdapter(list[PersonOut])
     # The booth's latest countdown, for the live screen: kept in memory, it only matters for seconds.
     countdown = {"id": 0, "ends": 0.0}
+    # Photos the host picked for the live screen: shown next, or the only ones shown. In memory
+    # too: after a restart the live screen goes back to all photos.
+    picked = {"id": 0, "ids": [], "only": False}
     app.mount("/static", VersionedStatic(directory=STATIC_DIR), name="static")
 
     # ---- helpers ----------------------------------------------------------
-    def photo_out(row) -> PhotoOut:
+    def photo_out(row, faces=None) -> PhotoOut:
         v = file_version(row["filename"])
         return PhotoOut(
             id=row["id"],
@@ -410,7 +492,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
                     score=f["score"],
                     thumb_url=f"/faces/{f['id']}/thumb?v={v}",
                 )
-                for f in store.faces_for_photo(row["id"])
+                for f in (store.faces_for_photo(row["id"]) if faces is None else faces)
             ],
         )
 
@@ -439,8 +521,13 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         )
 
     # ---- access ----------------------------------------------------------------
+    parsed: dict = {"raw": None, "config": None}
+
     def config() -> AdminConfig:
-        return AdminConfig.model_validate(store.get_config())
+        raw = store.get_config()  # the same dict until the settings are saved again
+        if raw is not parsed["raw"]:
+            parsed["config"], parsed["raw"] = AdminConfig.model_validate(raw), raw
+        return parsed["config"]
 
     def token(kind: str, pin: str) -> str:
         return hmac.new(store.secret(), f"{kind}:{pin}".encode(), hashlib.sha256).hexdigest()
@@ -451,7 +538,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     def admin_viewer(request: Request) -> bool:
         """An admin looking: the app with its PIN header, or the web admin page's cookie."""
-        if has_cookie(request, ADMIN_COOKIE, "admin", settings.admin_pin):
+        if has_cookie(request, ADMIN_COOKIE, "admin", guard.pin):
             return True
         return guard.required and guard.is_admin(request)
 
@@ -582,10 +669,14 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             raise HTTPException(404, "Photo not found")
         return row
 
-    def read_image(file: UploadFile) -> Image.Image:
+    def read_upload(file: UploadFile) -> bytes:
         data = file.file.read(settings.max_upload_bytes + 1)
         if len(data) > settings.max_upload_bytes:
             raise HTTPException(413, f"Photo is larger than {settings.max_upload_bytes // (1024 * 1024)} MB")
+        return data
+
+    def read_image(file: UploadFile | bytes) -> Image.Image:
+        data = file if isinstance(file, bytes) else read_upload(file)
         try:
             img = Image.open(io.BytesIO(data))
             img = ImageOps.exif_transpose(img).convert("RGB")  # phone photos carry their rotation in EXIF
@@ -600,10 +691,14 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             if d.score >= settings.min_face_score
         ]
 
-    def image_cache(asked: str | None, filename: str) -> str:
+    def image_cache(asked: str | None, filename: str, hidden: bool = True) -> str:
         """Keep an image for good when it was asked for with its current tag; a hidden or
         deleted photo then drops out of the photo lists, so pages stop showing it."""
-        return IMAGE_KEEP if asked and asked == file_version(filename) else IMAGE_CHECK
+        if not asked or asked != file_version(filename):
+            return IMAGE_CHECK
+        cfg = config()
+        open_to_all = cfg.gallery_open and not cfg.gallery_pin and cfg.gallery_expires_at is None
+        return IMAGE_SHARE if open_to_all and not hidden else IMAGE_KEEP
 
     def remove_photo_files(photo_id: int, filename: str) -> None:
         (store.photo_dir / filename).unlink(missing_ok=True)
@@ -693,7 +788,25 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         """
         guard.require(request)
         response.set_cookie(
-            ADMIN_COOKIE, token("admin", settings.admin_pin), max_age=12 * 3600, httponly=True, samesite="strict"
+            ADMIN_COOKIE, token("admin", guard.pin), max_age=12 * 3600, httponly=True, samesite="strict"
+        )
+        response.status_code = 204
+        return response
+
+    @app.post("/admin/pin", status_code=204)
+    def change_admin_pin(request: Request, response: Response, body: AdminPinIn):
+        """Change the admin PIN. Team phones keep working (they use their own keys); other
+        signed-in admin pages have to sign in again."""
+        guard.require(request)
+        if guard.required and not guard.check(request, body.current):
+            raise HTTPException(403, "The current PIN isn't right")
+        new = body.new.strip()
+        if len(new) < 4:
+            raise HTTPException(422, "The new PIN needs at least 4 characters")
+        store.set_admin_pin(new, settings.admin_pin)
+        guard.pin = new
+        response.set_cookie(
+            ADMIN_COOKIE, token("admin", guard.pin), max_age=12 * 3600, httponly=True, samesite="strict"
         )
         response.status_code = 204
         return response
@@ -956,6 +1069,27 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         countdown["ends"] = time.monotonic() + body.seconds
         return Response(status_code=204)
 
+    @app.get("/live/show")
+    def live_show(request: Request):
+        """What the host picked for the live screen."""
+        guard.require(request)
+        return picked
+
+    @app.post("/live/show")
+    def set_live_show(request: Request, body: LiveShowIn):
+        """Put these photos on the live screen next. With only=true the screen keeps showing
+        just these, until this is called again (an empty list goes back to all photos)."""
+        guard.require(request)
+        ids = []
+        for photo_id in dict.fromkeys(body.ids):
+            row = store.get_photo(photo_id)
+            if row is not None and not row["hidden"]:  # the screen can't show a hidden photo
+                ids.append(photo_id)
+        picked["id"] += 1
+        picked["ids"] = ids
+        picked["only"] = body.only and bool(ids)
+        return picked
+
     @app.get("/live/pulse")
     def live_pulse(request: Request):
         """Polled every second by the live screen: the booth's countdown and how many photos there are."""
@@ -972,6 +1106,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return {
             "countdown": shot,
             "total": store.count_photos([], store.active_event_id(), False, status_filter),
+            "show": picked,
         }
 
     # ---- events ---------------------------------------------------------------
@@ -979,8 +1114,12 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def active_event(request: Request, id: int | None = None):
         """The current event's name (or event id's), for the gallery's title."""
         require_view(request)
-        row = store.get_event(event_or_active(id))
-        return {"id": row["id"], "name": row["name"]}
+
+        def make():
+            row = store.get_event(event_or_active(id))
+            return json.dumps({"id": row["id"], "name": row["name"]}).encode(), {}
+
+        return answers.reply(request, ("event", id), make)
 
     @app.get("/events", response_model=list[EventOut])
     def list_events(request: Request):
@@ -1028,12 +1167,23 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     # ---- photos --------------------------------------------------------------
     @app.post("/photos", response_model=PhotoOut, status_code=201)
     def upload_photo(
-        request: Request, background: BackgroundTasks, file: UploadFile = File(...), event: int | None = None
+        request: Request,
+        response: Response,
+        background: BackgroundTasks,
+        file: UploadFile = File(...),
+        event: int | None = None,
     ):
         """Upload a photo: needs the admin PIN, or an approved team phone's X-Device-Token."""
         device_id = require_uploader(request)
         event_id = event_or_active(event)
-        img = read_image(file)
+        data = read_upload(file)
+        # The same file again (a phone sending twice, a resend after a dropout): keep one.
+        digest = hashlib.sha256(data).hexdigest()
+        already = store.photo_by_hash(event_id, digest)
+        if already is not None:
+            response.status_code = 200
+            return photo_out(already)
+        img = read_image(data)
         detected = detect(img)
         pending = config().approval_required
 
@@ -1041,8 +1191,13 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         img.save(store.photo_dir / filename, "JPEG", quality=90)
         with store.lock:
             try:
+                already = store.photo_by_hash(event_id, digest)  # sent twice at the same moment
+                if already is not None:
+                    (store.photo_dir / filename).unlink(missing_ok=True)
+                    response.status_code = 200
+                    return photo_out(already)
                 photo_id = store.add_photo(
-                    filename, file.filename, img.width, img.height, event_id, pending, device_id
+                    filename, file.filename, img.width, img.height, event_id, pending, device_id, digest
                 )
                 person_ids, centroids = store.centroids(event_id)
                 matches = match_faces(
@@ -1065,7 +1220,6 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     @app.get("/photos", response_model=list[PhotoOut])
     def list_photos(
         request: Request,
-        response: Response,
         limit: int = Query(50, ge=1, le=200),
         offset: int = Query(0, ge=0),
         person: list[int] = Query(default=[], description="Only photos with all of these people"),
@@ -1081,8 +1235,15 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         hidden = show_hidden(request, include_hidden or status in ("pending", "hidden"))
         event_id = event_or_active(event)
         only = id if (id or ids) else None
-        response.headers["X-Total-Count"] = str(store.count_photos(person, event_id, hidden, status, only))
-        return [photo_out(r) for r in store.list_photos(limit, offset, person, event_id, hidden, status, only)]
+
+        def make():
+            rows = store.list_photos(limit, offset, person, event_id, hidden, status, only)
+            faces = store.faces_for_photos([r["id"] for r in rows])
+            total = store.count_photos(person, event_id, hidden, status, only)
+            return photo_list.dump_json([photo_out(r, faces[r["id"]]) for r in rows]), {"X-Total-Count": str(total)}
+
+        key = ("photos", limit, offset, tuple(person), event_id, hidden, status, None if only is None else tuple(only))
+        return answers.reply(request, key, make)
 
     @app.post("/photos/bulk", status_code=204)
     def bulk_photos(request: Request, body: BulkIn):
@@ -1159,7 +1320,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
             # download=true makes browsers save the file instead of opening it
             filename=f"face-gallery-{photo_id}.jpg" if download else None,
             content_disposition_type="attachment",
-            headers={"Cache-Control": image_cache(v, row["filename"])},
+            headers={"Cache-Control": image_cache(v, row["filename"], row["hidden"])},
         )
 
     @app.delete("/photos/{photo_id}", status_code=204)
@@ -1245,7 +1406,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         return FileResponse(
             path,
             media_type="image/webp" if webp else "image/jpeg",
-            headers={"Cache-Control": image_cache(v, row["filename"]), "Vary": "Accept"},
+            headers={"Cache-Control": image_cache(v, row["filename"], row["hidden"]), "Vary": "Accept"},
         )
 
     # ---- faces ---------------------------------------------------------------
@@ -1256,7 +1417,7 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
         if face is None or (face["hidden"] and not admin_viewer(request)):
             raise HTTPException(404, "Face not found")
         path = make_face_thumb(face, face["filename"])
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, face["filename"])})
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": image_cache(v, face["filename"], face["hidden"])})
 
     @app.patch("/faces/{face_id}", response_model=PhotoOut)
     def move_face(request: Request, face_id: int, body: FaceMove):
@@ -1296,7 +1457,12 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
     def list_persons(request: Request, event: int | None = None, include_hidden: bool = False):
         require_view(request)
         hidden = show_hidden(request, include_hidden)
-        return [person_out(r) for r in store.list_persons(event_or_active(event), hidden)]
+        event_id = event_or_active(event)
+
+        def make():
+            return person_list.dump_json([person_out(r) for r in store.list_persons(event_id, hidden)]), {}
+
+        return answers.reply(request, ("persons", event_id, hidden), make)
 
     @app.get("/persons/{person_id}", response_model=PersonDetail)
     def get_person(

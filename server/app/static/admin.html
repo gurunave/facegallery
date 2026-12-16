@@ -123,8 +123,14 @@
           <span id="upload-text" role="status" aria-live="polite"></span>
         </div>
       </div>
+      <div class="live-only" id="live-only" hidden>
+        <span id="live-only-text"></span>
+        <button type="button" class="button button-small" id="live-only-clear">Back to all photos</button>
+      </div>
       <div class="bulkbar" id="bulkbar" hidden>
         <span id="bulk-count"></span>
+        <button type="button" class="button button-small" data-live="next" title="The live screen shows these next, then carries on">Show on live screen</button>
+        <button type="button" class="button button-small button-ghost" data-live="only" title="The live screen shows nothing but these, until you go back to all photos">Live screen: only these</button>
         <button type="button" class="button button-small" data-bulk="approve">Approve</button>
         <button type="button" class="button button-small button-ghost" data-bulk="show">Show</button>
         <button type="button" class="button button-small button-ghost" data-bulk="hide">Hide</button>
@@ -141,6 +147,24 @@
 
     <!-- gallery access -->
     <section class="panel" data-panel="access" hidden>
+      <form class="card form" id="pin-form">
+        <h2>Admin PIN</h2>
+        <p class="muted">The PIN for this admin page. Team phones keep working; other people signed in here have to sign in again.</p>
+        <label class="field">
+          <span>Current PIN</span>
+          <input type="password" name="current" maxlength="64" autocomplete="current-password" required>
+        </label>
+        <label class="field">
+          <span>New PIN</span>
+          <input type="password" name="new" minlength="4" maxlength="32" autocomplete="new-password" required>
+          <small>At least 4 characters. Write it down: there is no "forgot my PIN".</small>
+        </label>
+        <label class="field">
+          <span>New PIN again</span>
+          <input type="password" name="again" minlength="4" maxlength="32" autocomplete="new-password" required>
+        </label>
+        <button type="submit" class="button">Change PIN</button>
+      </form>
       <form class="card form" id="access-form">
         <h2>Guest gallery</h2>
         <label class="switch">
@@ -242,6 +266,9 @@
               <option value="starlight">Silent Night (starry sky, guiding star)</option>
               <option value="candycane">Merry &amp; Bright (candy cane, daylight)</option>
               <option value="fireside">Warm Wishes (fireside glow, stockings)</option>
+            </optgroup>
+            <optgroup label="Company">
+              <option value="elmeasure">Elmeasure (company blue and green)</option>
             </optgroup>
             <optgroup label="Any occasion">
               <option value="gold">Gold (black tie)</option>

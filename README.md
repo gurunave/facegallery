@@ -183,7 +183,7 @@ Open `http://<server>:8000/admin` in a browser and sign in with the admin PIN. F
   PIN (typed once per phone), set a time when the link stops working, and turn guest
   downloads on or off.
 - **Live screen**: turn it on or off, give it its own PIN, set seconds per photo, show only
-  starred photos, pick a theme (five animated Christmas looks made for a TV across the room: Attitude of Gratitude, Winter Wonderland, Silent Night, Merry & Bright and Warm Wishes, plus Gold, Party, Bright and Plain), pick a layout and photo size (see Live screen above), and set the title and message.
+  starred photos, pick a theme (five animated Christmas looks made for a TV across the room: Attitude of Gratitude, Winter Wonderland, Silent Night, Merry & Bright and Warm Wishes, plus Elmeasure (company blue and green), Gold, Party, Bright and Plain), pick a layout and photo size (see Live screen above), and set the title and message.
   With a live screen PIN, the screen keeps working while the gallery is closed or locked.
 - **Events**: start, rename, switch and delete events, with a QR code, gallery link and ZIP per event.
 - **People**: rename, merge, delete, and download a person's photos as a ZIP. Sort by most or fewest photos, name, no name first, or newest first.
@@ -231,6 +231,8 @@ its key in the `X-Device-Token` header (uploads and the live-screen countdown on
 | `GET` | `/admin` | 204 when the `X-Admin-Pin` header is right, else 401. A browser without the header gets the admin page |
 | `POST` 🔒 · `DELETE` | `/admin/session` | Sign the admin page in (a cookie that lets it load hidden images) · out |
 | `GET` · `PUT` 🔒 | `/admin/settings` | Gallery, live screen and approval settings · change some of them |
+| `POST` 🔒 | `/admin/pin` | Change the admin PIN (`current`, `new`). It stays changed until `ADMIN_PIN` in the server's settings is changed |
+| `GET` · `POST` 🔒 | `/live/show` | The photos picked for the live screen · put photos on it: `ids` show next; with `only: true` nothing else shows until it is called again (an empty list goes back to all photos) |
 | `GET` 🔒 | `/admin/stats` | Counts, last upload and disk space |
 | `GET` · `POST` | `/access` | What this visitor may see (`gallery`: open, pin, closed or expired) · enter a PIN: `{"pin": "…", "scope": "gallery"}` or `"live"` |
 | `GET` | `/live/config` | The live screen's settings and whether it needs a PIN |
@@ -310,8 +312,20 @@ time. You don't need to set anything up:
 - Image addresses from the server end in a `?v=` tag. Phones keep those images, and a photo
   you hide or delete drops out of the gallery straight away, because the photo list itself is
   always fresh.
-- Photos are marked *private*, so Cloudflare never keeps a copy. The gallery PIN, a closed
-  gallery and hidden photos still apply to everyone.
+- While the gallery is open to everyone (no gallery PIN, no end date), photos are marked
+  *public*, so Cloudflare may keep a copy for a day and hand it to the next guest itself.
+  With hundreds of guests this takes most of the work off the server and the office
+  internet line. Cloudflare only does this once you add a cache rule: **Caching → Cache
+  Rules → Create rule**, *URI Path* **contains** `/preview` **or** *ends with* `/image`
+  **or** *ends with* `/thumb`, then **Eligible for cache** (leave the times on "use the
+  cache-control header"). Without the rule nothing changes. Keep the rule to those three
+  path checks: joined to a hostname check with *Or*, it would cover the whole site. Every
+  other answer from the server is marked *private* in any case, so a rule that is too wide
+  can't make Cloudflare keep a page, a list or a setting.
+- With a gallery PIN or an end date, when the gallery is closed, and for hidden photos,
+  photos are marked *private*: Cloudflare never keeps a copy. A photo you hide or delete
+  after guests have seen it can stay reachable by its direct link for up to a day (and in
+  the browsers that already loaded it); to be sure, use **Caching → Purge everything**.
 - Scripts and styles get a new tag when the server is updated, so phones and Cloudflare pick
   up the new version on the next visit, with no need to clear any cache.
 - Photos are sent as small as they can be: grids get a 720 px copy and the photo viewer a
