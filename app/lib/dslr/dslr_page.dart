@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -12,6 +14,7 @@ import '../widgets/page_header.dart';
 import 'camera_link.dart';
 import 'gallery_watcher.dart';
 import 'phone_gallery.dart';
+import 'recent_uploads.dart';
 
 /// DSLR mode: photos that arrive in the phone's gallery from a camera
 /// (by its Wi-Fi app or a USB cable) are uploaded one by one, as they come.
@@ -22,7 +25,12 @@ class DslrPage extends StatefulWidget {
     this.gallery,
     this.keepAwake = true,
     this.every = const Duration(seconds: 2),
+    this.pickPhotos,
   });
+
+  /// Lets the photographer choose photos from the phone; the phone's own
+  /// photo picker when null.
+  final Future<List<PickedPhoto>> Function()? pickPhotos;
 
   final TeamSession session;
 
@@ -44,14 +52,27 @@ class DslrPageState extends State<DslrPage> {
   late final GalleryWatcher watcher = GalleryWatcher(
     gallery: _gallery,
     every: widget.every,
-    upload: (item, bytes) =>
-        widget.session.api.uploadPhoto(bytes, _jpegName(item.name)),
+    upload: (item, bytes) async {
+      final photo = await widget.session.api.uploadPhoto(
+        bytes,
+        _jpegName(item.name),
+      );
+      recent.add(photo.id, item.name, bytes);
+    },
     // The copy made from the camera has done its job: free the phone's space,
     // unless the photographer wants to keep the photos on the phone too.
     onUploaded: (item) {
       if (!_keepCopies) camera?.deleteCopy(item.id);
     },
   );
+
+  /// The last photos uploaded from this page, for the strip.
+  final RecentUploads recent = RecentUploads();
+
+  /// Battery and free space, looked at every half minute.
+  PhoneHealth? _health;
+  int _ticks = 0;
+  String _notice = '';
 
   /// The camera on the USB port; not used in tests, which bring their own gallery.
   late final CameraLink? camera = widget.gallery == null ? CameraLink() : null;
@@ -136,6 +157,53 @@ class DslrPageState extends State<DslrPage> {
     await watcher.start();
     // After the watcher: a photo copied from the camera is then seen as new.
     await camera?.start();
+    _notice = _noticeText();
+    await camera?.background(true, _notice);
+  }
+
+  /// The line in the phone's notification while uploading carries on.
+  String _noticeText() {
+    final q = watcher.queue;
+    if (_paused) return 'Paused';
+    final waiting = q.pending > 0 ? ', ${q.pending} waiting' : '';
+    return q.uploaded == 0 && q.pending == 0
+        ? 'Waiting for photos from the camera'
+        : '${_photos(q.uploaded)} uploaded$waiting';
+  }
+
+  /// Older photos, or ones from another app: choose them and they upload too.
+  Future<void> _sendFromPhone() async {
+    final List<PickedPhoto> picked;
+    try {
+      picked = await (widget.pickPhotos ?? _pickWithPhone)();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("The phone's photos didn't open.")),
+      );
+      return;
+    }
+    if (!mounted || picked.isEmpty) return;
+    for (final photo in picked) {
+      watcher.addPicked(photo.name, photo.read);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${_photos(picked.length)} added${_paused ? "; ${picked.length == 1 ? "it goes" : "they go"} when you resume" : ""}.',
+        ),
+      ),
+    );
+  }
+
+  static Future<List<PickedPhoto>> _pickWithPhone() async {
+    // Phone photos are large; 2048 px is plenty for the gallery.
+    final files = await ImagePicker().pickMultiImage(
+      maxWidth: 2048,
+      maxHeight: 2048,
+      imageQuality: 90,
+    );
+    return [for (final f in files) PickedPhoto(f.name, f.readAsBytes)];
   }
 
   bool get _paused => watcher.paused;
@@ -153,6 +221,16 @@ class DslrPageState extends State<DslrPage> {
     if (c == null || !mounted) return;
     final now = DateTime.now();
     final q = watcher.queue;
+    if (_ticks++ % 30 == 0) {
+      c.health().then((h) {
+        if (mounted && h != null) setState(() => _health = h);
+      });
+    }
+    final notice = _noticeText();
+    if (notice != _notice) {
+      _notice = notice;
+      c.background(true, notice);
+    }
     if (c.state == 'live') {
       _wasLive = true;
       _cableOutSince = null;
@@ -173,6 +251,12 @@ class DslrPageState extends State<DslrPage> {
     } else if (_stuckSince != null &&
         now.difference(_stuckSince!) > const Duration(seconds: 60)) {
       alarm = "Photos aren't uploading. Check the phone's Wi-Fi.";
+    } else if (_health?.almostFull ?? false) {
+      alarm =
+          'This phone is almost full (${_health!.freeText}). Free some space'
+          '${_keepCopies ? ', or turn off "Keep photos on this phone"' : ''}.';
+    } else if (_health?.batteryLow ?? false) {
+      alarm = 'The phone battery is low (${_health!.battery}%). Plug it in.';
     }
     if (alarm == null) _silenced = false;
     if (alarm != _alarm) setState(() => _alarm = alarm);
@@ -270,6 +354,7 @@ class DslrPageState extends State<DslrPage> {
   void dispose() {
     watcher.removeListener(_changed);
     watcher.dispose();
+    recent.dispose();
     _watchdog?.cancel();
     camera?.removeListener(_changed);
     camera?.stop();
@@ -350,6 +435,22 @@ class DslrPageState extends State<DslrPage> {
                               icon: const Icon(Icons.pause_rounded),
                               label: const Text('Pause'),
                             ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: RecentStrip(recent: recent, api: widget.session.api),
+                  ),
+                  if (_access != null && _access != GalleryAccess.none)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 20, 0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _sendFromPhone,
+                          icon: const Icon(Icons.add_photo_alternate_outlined),
+                          label: const Text('Send photos from this phone'),
+                        ),
+                      ),
                     ),
                   if (camera != null && camera!.state != 'off')
                     Padding(
@@ -464,6 +565,15 @@ class DslrPageState extends State<DslrPage> {
               ),
             const SizedBox(height: 8),
             Divider(height: 1, color: p.line),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                '${_health == null ? "" : "Battery ${_health!.battery}%${_health!.charging ? " (charging)" : ""} · ${_health!.freeText}. "}'
+                'You can turn the screen off or open another app: photos '
+                "keep uploading. Don't swipe this app away.",
+                style: t.bodySmall?.copyWith(color: p.lichen),
+              ),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: _keepCopies,
@@ -698,6 +808,14 @@ class DslrPageState extends State<DslrPage> {
       ],
     );
   }
+}
+
+/// A photo chosen by hand: its file name and a way to read it.
+class PickedPhoto {
+  const PickedPhoto(this.name, this.read);
+
+  final String name;
+  final Future<Uint8List> Function() read;
 }
 
 /// "photo" or "N photos".

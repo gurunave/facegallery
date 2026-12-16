@@ -97,20 +97,23 @@ void main() {
       expect(watcher.queue.uploaded, 2);
     });
 
-    test('paused: nothing uploads, and photos taken meanwhile are never sent', () async {
-      await watcher.start();
-      watcher.paused = true;
-      gallery.add('IMG_0001.JPG');
-      await watcher.check();
-      await settle();
-      expect(sent, isEmpty);
-      expect(watcher.passedOver, 1);
-      watcher.paused = false;
-      gallery.add('IMG_0002.JPG');
-      await watcher.check();
-      await settle();
-      expect(sent, ['IMG_0002.JPG']);
-    });
+    test(
+      'paused: nothing uploads, and photos taken meanwhile are never sent',
+      () async {
+        await watcher.start();
+        watcher.paused = true;
+        gallery.add('IMG_0001.JPG');
+        await watcher.check();
+        await settle();
+        expect(sent, isEmpty);
+        expect(watcher.passedOver, 1);
+        watcher.paused = false;
+        gallery.add('IMG_0002.JPG');
+        await watcher.check();
+        await settle();
+        expect(sent, ['IMG_0002.JPG']);
+      },
+    );
 
     test('a photo waiting when paused goes after resuming', () async {
       await watcher.start();
@@ -125,21 +128,24 @@ void main() {
       expect(sent, ['IMG_0001.JPG']);
     });
 
-    test('tells when a photo is uploaded, so its copy can be removed', () async {
-      final done = <String>[];
-      final w = GalleryWatcher(
-        gallery: gallery,
-        every: const Duration(hours: 1),
-        upload: (item, bytes) async {},
-        onUploaded: (item) => done.add(item.name),
-      );
-      await w.start();
-      gallery.add('IMG_0001.JPG');
-      await w.check();
-      await settle();
-      expect(done, ['IMG_0001.JPG']);
-      w.dispose();
-    });
+    test(
+      'tells when a photo is uploaded, so its copy can be removed',
+      () async {
+        final done = <String>[];
+        final w = GalleryWatcher(
+          gallery: gallery,
+          every: const Duration(hours: 1),
+          upload: (item, bytes) async {},
+          onUploaded: (item) => done.add(item.name),
+        );
+        await w.start();
+        gallery.add('IMG_0001.JPG');
+        await w.check();
+        await settle();
+        expect(done, ['IMG_0001.JPG']);
+        w.dispose();
+      },
+    );
 
     test('sends each photo once', () async {
       await watcher.start();
@@ -238,6 +244,93 @@ void main() {
       );
       expect(body, contains('filename="IMG_0042.jpg"'));
       expect(find.text('1 photo uploaded'), findsOneWidget);
+    });
+
+    testWidgets('shows the last photos; one can be starred and taken down', (
+      tester,
+    ) async {
+      final requests = <http.BaseRequest>[];
+      final gallery = FakeGallery();
+      final state = await open(tester, gallery, fakeApi(requests: requests));
+      expect(find.text('Last photos'), findsNothing);
+
+      gallery.add('IMG_0042.JPG');
+      await tester.runAsync(() async {
+        await state.watcher.check();
+        for (var i = 0; i < 50 && state.watcher.queue.pending > 0; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Last photos'), findsOneWidget);
+      expect(state.recent.items.single.id, 99);
+
+      await tester.tap(find.byKey(const ValueKey('recent-99')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Star this photo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove the star'), findsOneWidget);
+      await tester.tap(find.text('Take it off the gallery'));
+      await tester.pumpAndSettle();
+      expect(find.text('Put it back on the gallery'), findsOneWidget);
+
+      final changes = [
+        for (final r in requests)
+          if (r.method == 'PATCH') (r.url.path, (r as http.Request).body),
+      ];
+      expect(changes, [
+        ('/photos/99', '{"starred":true}'),
+        ('/photos/99', '{"hidden":true}'),
+      ]);
+      expect(state.recent.items.single.starred, isTrue);
+      expect(state.recent.items.single.removed, isTrue);
+    });
+
+    testWidgets('sends photos chosen from the phone', (tester) async {
+      final requests = <http.BaseRequest>[];
+      final gallery = FakeGallery();
+      late DslrPageState state;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DslrPage(
+            session: approvedSession(fakeApi(requests: requests)),
+            gallery: gallery,
+            keepAwake: false,
+            every: const Duration(hours: 1),
+            pickPhotos: () async => [
+              PickedPhoto(
+                'holiday.png',
+                () async => Uint8List.fromList([0xFF, 0xD8, 7]),
+              ),
+              PickedPhoto(
+                'team.jpg',
+                () async => Uint8List.fromList([0xFF, 0xD8, 8]),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      state = tester.state<DslrPageState>(find.byType(DslrPage));
+
+      await tester.tap(find.text('Send photos from this phone'));
+      await tester.runAsync(() async {
+        for (var i = 0; i < 50; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          if (state.watcher.queue.uploaded == 2) break;
+        }
+      });
+      await tester.pumpAndSettle();
+
+      final names = [
+        for (final r in requests)
+          if (r.method == 'POST' && r.url.path == '/photos')
+            RegExp('filename="([^"]+)"').firstMatch(
+              String.fromCharCodes((r as http.Request).bodyBytes),
+            )![1],
+      ];
+      expect(names, ['holiday.jpg', 'team.jpg']);
+      expect(find.text('2 photos uploaded'), findsOneWidget);
     });
 
     testWidgets('asks for access to the photos', (tester) async {

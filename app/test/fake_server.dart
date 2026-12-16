@@ -61,6 +61,9 @@ GalleryApi fakeApi({
       }
       return json({...person, 'photos': personPhotos[id] ?? []});
     }
+    if (request.method == 'PATCH' && RegExp(r'^/photos/\d+$').hasMatch(path)) {
+      return json(photoJson(99, [1, 2]));
+    }
     if (request.method == 'POST' && path == '/photos') {
       return json(photoJson(99, [1, 2]), 201);
     }

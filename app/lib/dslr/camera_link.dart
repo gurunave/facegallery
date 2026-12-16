@@ -32,7 +32,10 @@ class CameraLink extends ChangeNotifier {
   Future<void> start() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      _sub ??= _events.receiveBroadcastStream().listen(_onEvent, onError: (_) {});
+      _sub ??= _events.receiveBroadcastStream().listen(
+        _onEvent,
+        onError: (_) {},
+      );
       await _methods.invokeMethod<void>('start');
     } catch (_) {
       // No camera support on this phone: DSLR mode still uploads gallery photos.
@@ -66,6 +69,24 @@ class CameraLink extends ChangeNotifier {
   /// A loud beep and a buzz.
   Future<void> alarm() => _call('alarm');
 
+  /// The phone's battery and free space; null when it can't be read.
+  Future<PhoneHealth?> health() async {
+    final h = await _call('health');
+    if (h is! Map) return null;
+    final free = h['freeMb'], battery = h['battery'];
+    if (free is! int || battery is! int) return null;
+    return PhoneHealth(
+      freeMb: free,
+      battery: battery,
+      charging: h['charging'] == true,
+    );
+  }
+
+  /// Keeps the app uploading while the screen is off or another app is open
+  /// (Android shows a notification with [text] meanwhile).
+  Future<void> background(bool on, [String text = '']) =>
+      _call('background', {'on': on, 'text': text});
+
   Future<Object?> _call(String method, [Object? argument]) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     try {
@@ -76,10 +97,34 @@ class CameraLink extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    await background(false);
     await _sub?.cancel();
     _sub = null;
     try {
       await _methods.invokeMethod<void>('stop');
     } catch (_) {}
   }
+}
+
+/// How the phone is doing: a full or flat phone stops the photos.
+class PhoneHealth {
+  const PhoneHealth({
+    required this.freeMb,
+    required this.battery,
+    required this.charging,
+  });
+
+  /// Free space for photos, in megabytes.
+  final int freeMb;
+
+  /// Battery, 0 to 100.
+  final int battery;
+  final bool charging;
+
+  bool get almostFull => freeMb < 300;
+  bool get batteryLow => battery <= 15 && !charging;
+
+  String get freeText => freeMb >= 1024
+      ? '${(freeMb / 1024).toStringAsFixed(freeMb >= 10240 ? 0 : 1)} GB free'
+      : '$freeMb MB free';
 }

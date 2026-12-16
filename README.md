@@ -416,6 +416,14 @@ Notes:
   it uploads, to save space; on, it stays in that folder. The camera's own card is never
   changed. Pause, an alarm when the cable is out, and "Send missed photos" are on the
   same screen.
+- **Last photos**: the photos just uploaded show in a row. Tap one to star it (a
+  highlight) or to take it off the gallery and the live screen, for blinks and bad
+  shots; it isn't deleted, and you can put it back.
+- **Send photos from this phone**: choose older photos, or ones from another app, and
+  they upload through the same queue.
+- The alarm also sounds when the phone is almost full or the battery is under 15 %.
+- You can turn the screen off or open another app: uploading carries on, with a
+  notification that says how many photos went. Don't swipe the app away.
 - The live screen's "Smile!" countdown only comes from the photo booth.
 - Android only (iPhones don't let apps watch the photo library this way).
 

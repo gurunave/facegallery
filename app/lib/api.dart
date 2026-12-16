@@ -160,6 +160,11 @@ class GalleryApi {
     await _send('GET', '/persons/$id') as Map<String, dynamic>,
   );
 
+  /// Stars a photo this phone uploaded, or takes it off the gallery
+  /// ([hidden]) and puts it back. The server refuses for other phones' photos.
+  Future<void> updatePhoto(int id, {bool? starred, bool? hidden}) =>
+      _send('PATCH', '/photos/$id', {'starred': ?starred, 'hidden': ?hidden});
+
   /// Tells the live screen the booth is about to take a photo, so it can
   /// count down with it ([seconds] 0 just shows "Smile!").
   Future<void> liveCountdown(int seconds) =>
