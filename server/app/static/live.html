@@ -7,6 +7,7 @@
   <link rel="preload" href="/static/fonts/Literata.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/Figtree.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/live.css">
+  <link rel="stylesheet" href="/static/live-elx.css">
 </head>
 <body>
   <div class="snow" aria-hidden="true"></div>
@@ -66,6 +67,9 @@
     </div>
   </div>
 
+  <!-- shown by the Elmeasure look only -->
+  <img class="brand-logo" src="/static/elmeasure-logo.svg" alt="Elmeasure">
+
   <header class="theme">
     <p class="theme-kicker" id="kicker">
       <svg class="sprig" viewBox="0 0 40 24" aria-hidden="true"><use href="#holly"/></svg>
@@ -124,6 +128,7 @@
     </aside>
   </footer>
 
+  <div class="veil" id="veil" aria-hidden="true"></div>
   <div class="countdown" id="countdown" hidden aria-live="assertive">
     <span class="countdown-num" id="countdown-num"></span>
   </div>

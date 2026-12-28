@@ -50,11 +50,23 @@ def test_christmas_tv_themes_are_saved_and_offered_everywhere(pinned):
 
     static = Path(__file__).parent.parent / "app" / "static"
     allowed = set(typing.get_args(AdminConfig.model_fields["live_theme"].annotation))
-    in_admin = set(re.findall(r'<option value="([a-z]+)"', (static / "admin.html").read_text().split('name="live_theme"')[1].split("</select>")[0]))
-    in_live = set(re.findall(r"^  ([a-z]+): \{", (static / "live.js").read_text(), re.M))
+    in_admin = set(re.findall(r'<option value="([a-z-]+)"', (static / "admin.html").read_text().split('name="live_theme"')[1].split("</select>")[0]))
+    in_live = set(re.findall(r'^  "?([a-z-]+)"?: \{', (static / "live.js").read_text(), re.M))
     assert {"frost", "starlight", "candycane", "fireside"} <= allowed
     assert allowed == in_admin == in_live
-    for theme in ["frost", "starlight", "candycane", "fireside"]:
+    assert "elmeasure" in allowed and "body.theme-elmeasure" in (static / "live.css").read_text(encoding="utf8")
+    assert "/static/elmeasure-logo.svg" in (static / "live.html").read_text(encoding="utf8")
+    assert pinned.get("/static/elmeasure-logo.svg").headers["content-type"].startswith("image/svg")
+    # the Elmeasure Christmas looks: at least ten, each with its own styles and art
+    elx = sorted(t for t in allowed if t.startswith("elx-"))
+    elx_css = (static / "live-elx.css").read_text(encoding="utf8")
+    live_js = (static / "live.js").read_text(encoding="utf8")
+    assert len(elx) >= 10
+    for theme in elx:
+        assert f"body.theme-{theme} " in elx_css and f'"{theme}"(' in live_js
+    assert "/static/live-elx.css" in (static / "live.html").read_text(encoding="utf8")
+    assert pinned.get("/static/live-elx.css").status_code == 200
+    for theme in ["frost", "starlight", "candycane", "fireside", "elmeasure", *elx]:
         configure(pinned, live_theme=theme)
         assert pinned.get("/live/config").json()["theme"] == theme
 
@@ -69,7 +81,7 @@ def test_live_layouts_are_saved_and_offered_on_the_admin_page(pinned):
     static = Path(__file__).parent.parent / "app" / "static"
     allowed = set(typing.get_args(AdminConfig.model_fields["live_layout"].annotation))
     admin = (static / "admin.html").read_text()
-    in_admin = set(re.findall(r'<option value="([a-z]+)"', admin.split('name="live_layout"')[1].split("</select>")[0]))
+    in_admin = set(re.findall(r'<option value="([a-z-]+)"', admin.split('name="live_layout"')[1].split("</select>")[0]))
     assert {"polaroid", "pair", "filmstrip", "spotlight"} <= allowed
     assert allowed == in_admin
     live_js = (static / "live.js").read_text()
@@ -89,7 +101,7 @@ def test_live_photo_size_is_saved_and_offered_on_the_admin_page(pinned):
     static = Path(__file__).parent.parent / "app" / "static"
     allowed = set(typing.get_args(AdminConfig.model_fields["live_size"].annotation))
     admin = (static / "admin.html").read_text()
-    in_admin = set(re.findall(r'<option value="([a-z]+)"', admin.split('name="live_size"')[1].split("</select>")[0]))
+    in_admin = set(re.findall(r'<option value="([a-z-]+)"', admin.split('name="live_size"')[1].split("</select>")[0]))
     assert allowed == in_admin == {"normal", "large", "full"}
     assert pinned.get("/live/config").json()["size"] == "normal"
     for size in ["large", "full", "normal"]:
@@ -215,3 +227,79 @@ def test_suggestions_go_when_the_person_is_deleted(pinned, engine):
     pinned.post(f"/persons/{person}/name", json={"name": "Meera"})
     pinned.delete(f"/persons/{person}", headers=PIN)
     assert pinned.get("/admin/name-suggestions", headers=PIN).json() == []
+
+
+def test_host_picks_photos_for_the_live_screen(pinned):
+    a, b = post(pinned, (200, 10, 10)), post(pinned, (10, 200, 10))
+    assert pinned.get("/live/pulse").json()["show"] == {"id": 0, "ids": [], "only": False}
+    assert pinned.post("/live/show", json={"ids": [a["id"]]}).status_code == 401
+    # show next: unknown and hidden photos are left out, doubles too
+    pinned.patch(f"/photos/{b['id']}", json={"hidden": True}, headers=PIN)
+    r = pinned.post("/live/show", json={"ids": [a["id"], a["id"], b["id"], 999]}, headers=PIN)
+    assert r.json() == {"id": 1, "ids": [a["id"]], "only": False}
+    assert pinned.get("/live/pulse").json()["show"] == r.json()
+    # only these, then back to all photos
+    pinned.patch(f"/photos/{b['id']}", json={"hidden": False}, headers=PIN)
+    r = pinned.post("/live/show", json={"ids": [b["id"], a["id"]], "only": True}, headers=PIN)
+    assert r.json() == {"id": 2, "ids": [b["id"], a["id"]], "only": True}
+    assert pinned.get("/live/show", headers=PIN).json()["only"] is True
+    r = pinned.post("/live/show", json={"ids": [], "only": True}, headers=PIN)
+    assert r.json() == {"id": 3, "ids": [], "only": False}
+
+
+def test_live_and_admin_pages_know_about_picked_photos():
+    from app.main import STATIC_DIR
+
+    live = (STATIC_DIR / "live.js").read_text(encoding="utf8")
+    admin = (STATIC_DIR / "admin.js").read_text(encoding="utf8")
+    html = (STATIC_DIR / "admin.html").read_text(encoding="utf8")
+    assert "applyPick(data.show)" in live and "onlyIds" in live
+    assert 'data-live="next"' in html and 'data-live="only"' in html and 'id="live-only-clear"' in html
+    assert '"/live/show"' in admin
+
+
+def test_live_themes_can_take_turns(pinned):
+    from app.main import AdminConfig, STATIC_DIR, theme_now
+
+    # one theme (the default): the chosen theme, and it never changes by itself
+    configure(pinned, live_theme="frost")
+    live = pinned.get("/live/config").json()
+    assert live["theme"] == "frost" and live["theme_next_in"] is None
+
+    # themes taking turns, one after another: each stays for the set time, then the next, round and round
+    turns = ["elx-snow", "elx-star", "gold"]
+    cfg = AdminConfig(live_theme="frost", live_theme_mode="rotate", live_theme_set=turns, live_theme_minutes=5)
+    start = 300 * 3 * 1000  # the start of a round
+    assert [theme_now(cfg, start + 300 * i)[0] for i in range(7)] == [*turns, *turns, turns[0]]
+    assert theme_now(cfg, start + 10) == ("elx-snow", 290)
+    assert theme_now(cfg, start + 299)[0] == "elx-snow" and theme_now(cfg, start + 300)[0] == "elx-star"
+
+    # random: every theme once per round, never the same one twice in a row, the same answer for every screen
+    cfg = cfg.model_copy(update={"live_theme_order": "random", "live_theme_set": turns + ["party", "elx-pine"]})
+    shown = [theme_now(cfg, start + 300 * i)[0] for i in range(200)]
+    assert all(sorted(shown[i:i + 5]) == sorted(cfg.live_theme_set) for i in range(0, 200, 5))
+    assert all(a != b for a, b in zip(shown, shown[1:]))
+    assert len({tuple(shown[i:i + 5]) for i in range(0, 200, 5)}) > 5  # the rounds are not all alike
+    assert shown == [theme_now(cfg, start + 300 * i)[0] for i in range(200)]
+
+    # one ticked theme just shows; none ticked falls back to the single theme
+    assert theme_now(cfg.model_copy(update={"live_theme_set": ["gold"]})) == ("gold", None)
+    assert theme_now(cfg.model_copy(update={"live_theme_set": []})) == ("frost", None)
+
+    # through the admin settings and the live screen's own config
+    configure(pinned, live_theme_mode="rotate", live_theme_set=turns, live_theme_minutes=2, live_theme_order="order")
+    live = pinned.get("/live/config").json()
+    assert live["theme"] in turns and 1 <= live["theme_next_in"] <= 120
+    saved = pinned.get("/admin/settings", headers=PIN).json()
+    assert saved["live_theme_set"] == turns and saved["live_theme_minutes"] == 2
+    for bad in ({"live_theme_set": ["nope"]}, {"live_theme_minutes": 0}, {"live_theme_mode": "sometimes"}):
+        assert pinned.put("/admin/settings", json=bad, headers=PIN).status_code == 422
+    configure(pinned, live_theme_mode="one")
+    assert pinned.get("/live/config").json()["theme"] == "frost"
+
+    # the pages: the admin page offers it, the live screen fades between looks
+    html = (STATIC_DIR / "admin.html").read_text(encoding="utf8")
+    admin = (STATIC_DIR / "admin.js").read_text(encoding="utf8")
+    assert 'name="live_theme_mode"' in html and 'name="live_theme_minutes"' in html and 'name="live_theme_order"' in html
+    assert "live_theme_set: turns" in admin
+    assert 'id="veil"' in (STATIC_DIR / "live.html").read_text(encoding="utf8")

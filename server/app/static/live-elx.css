@@ -1,0 +1,384 @@
+/* Elmeasure Christmas looks for the live screen: twelve looks in the company's blue, green
+   and white. They share the base below (body.elx); each one adds its own backdrop, heading
+   art and photo frame. The art itself is drawn in live.js (FX["elx-..."]). */
+
+body.elx {
+  --gold: #55ce77;
+  --gold-deep: #29a35a;
+  --cranberry: #1079d4;
+  --cranberry-deep: #004ea2;
+  --on-backdrop: #ffffff;
+  --soft: #b2c7e5;
+  --paper: #ffffff;
+  --ink: #013165;
+  --muted: #667085;
+  --frame: #55ce77;
+  --glow: rgba(57, 170, 255, 0.75);
+  --shade: rgba(1, 24, 52, 0.6);
+  /* the photo frame: each look sets these three */
+  --shot-frame: drop-shadow(0 0 0.45vmin #fff) drop-shadow(0 0 0.45vmin #fff)
+    drop-shadow(1.3vmin 1.3vmin 0 #55ce77) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.45vmin #fff, 0.9vmin 0.9vmin 0 0.45vmin #55ce77, 0 1.6vmin 3vmin var(--shade);
+  --print-frame: 1vmin 1vmin 0 #55ce77, 0 2.2vmin 5vmin var(--shade);
+  background:
+    radial-gradient(ellipse 75% 60% at 50% 46%, rgba(57, 170, 255, 0.34), transparent 72%),
+    linear-gradient(135deg, #013165 0%, #004ea2 48%, #0059b8 74%, #012852 100%);
+}
+body.elx .sprig, body.elx .ribbon { display: none; }
+body.elx .snow { display: none; }
+body.elx .brand-logo {
+  display: block; position: fixed; z-index: 3; top: 3.4vmin; left: 3vw;
+  height: clamp(28px, 5.6vmin, 84px); width: auto;
+  filter: drop-shadow(0 0.3vmin 1.2vmin rgba(1, 24, 52, 0.6));
+}
+body.elx .theme-kicker { color: #fff; font-weight: 700; letter-spacing: 0.26em; }
+body.elx .theme-kicker::before, body.elx .theme-kicker::after {
+  content: ""; width: 1.3vmin; height: 1.3vmin; background: #55ce77; transform: rotate(45deg);
+}
+body.elx .theme-title {
+  font-family: "Figtree", system-ui, sans-serif; font-weight: 800; letter-spacing: -0.02em;
+  text-shadow: 0 0.4vmin 2.4vmin rgba(1, 24, 52, 0.55);
+}
+body.elx .theme-title em { font-style: normal; font-weight: 800; color: #55ce77; }
+body.elx .thanks { font: 500 clamp(16px, 2.2vmin, 30px)/1.3 "Figtree", system-ui, sans-serif; color: #d6e6fb; }
+body.elx .shot, body.elx .half img { filter: var(--shot-frame); }
+body.elx .cell { box-shadow: var(--cell-frame); }
+body.elx .print { box-shadow: var(--print-frame); }
+body.elx .tag { background: #55ce77; color: #013165; font-weight: 700; box-shadow: 0 0.6vmin 2vmin rgba(1, 24, 52, 0.45); }
+body.elx .tag span { color: #013165; }
+body.elx .code { border-radius: 0.8vmin; box-shadow: 1.1vmin 1.1vmin 0 #55ce77, 0 1.6vmin 4vmin rgba(1, 24, 52, 0.5); }
+body.elx .spot-name, body.elx .waiting-title, body.elx .event, body.elx .code-title {
+  font-family: "Figtree", system-ui, sans-serif; font-weight: 700;
+}
+body.elx .countdown { background: radial-gradient(circle, rgba(0, 78, 162, 0.55), rgba(1, 40, 82, 0.9)); }
+
+/* ---- shared pieces of art ------------------------------------------------------------ */
+.elx-art {
+  left: var(--x, auto); right: var(--r, auto); top: var(--y, auto); bottom: var(--b, auto);
+  width: var(--w); height: var(--h, var(--w)); opacity: var(--o, 1);
+}
+.elx-art.flip svg { transform: scaleX(-1); }
+.elx-art.turn { animation: elx-turn var(--t, 120s) linear infinite; }
+@keyframes elx-turn { to { transform: rotate(360deg); } }
+
+.elx-flake {
+  left: var(--x); top: -9vmin; width: var(--s); height: var(--s);
+  color: var(--fc, #fff); opacity: var(--o);
+  animation: elx-fall var(--t) linear infinite; animation-delay: var(--d);
+}
+@keyframes elx-fall { to { transform: translate3d(var(--dx), 114vh, 0) rotate(220deg); } }
+
+.elx-dot {
+  left: var(--x); top: -3vmin; width: 0.7vmin; height: 1.8vmin; border-radius: 0.4vmin;
+  background: var(--c); opacity: 0.8;
+  animation: elx-sprinkle var(--t) linear infinite; animation-delay: var(--d);
+}
+@keyframes elx-sprinkle {
+  from { transform: translate3d(0, 0, 0) rotate(var(--rot)); }
+  to { transform: translate3d(3vw, 108vh, 0) rotate(calc(var(--rot) + 320deg)); }
+}
+
+.elx-twinkle {
+  left: var(--x); top: var(--y); width: var(--s); height: var(--s); border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0.8vmin rgba(190, 228, 255, 0.9);
+  animation: elx-blink var(--t) ease-in-out infinite; animation-delay: var(--d);
+}
+@keyframes elx-blink { 50% { opacity: 0.2; transform: scale(0.7); } }
+
+.elx-bokeh {
+  left: var(--x); top: var(--y); width: var(--s); height: var(--s); border-radius: 50%;
+  background: radial-gradient(circle, var(--c) 0, var(--c) 38%, transparent 70%);
+  opacity: var(--o); filter: blur(0.5vmin);
+  animation: elx-glow var(--t) ease-in-out infinite alternate; animation-delay: var(--d);
+}
+@keyframes elx-glow { to { opacity: calc(var(--o) * 0.45); transform: scale(0.86); } }
+
+/* an ornament on a thread */
+.elx-hang {
+  top: 0; left: var(--x); width: 0.16vmin; min-width: 1px; height: var(--len);
+  background: linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.75));
+  transform-origin: 50% 0;
+  animation: elx-swing 5.5s ease-in-out infinite alternate; animation-delay: var(--d);
+}
+.elx-hang::before {
+  content: ""; position: absolute; left: 50%; top: calc(100% - 0.5vmin);
+  width: 1.2vmin; height: 1vmin; margin-left: -0.6vmin; border-radius: 0.25vmin; background: #dfe9f5;
+}
+.elx-hang::after {
+  content: ""; position: absolute; left: 50%; top: calc(100% + 0.3vmin);
+  width: var(--s); height: var(--s); margin-left: calc(var(--s) / -2); border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.95) 0, rgba(255, 255, 255, 0) 24%),
+    radial-gradient(circle at 60% 70%, rgba(1, 24, 52, 0.45) 0, rgba(1, 24, 52, 0) 62%),
+    var(--c);
+  box-shadow: 0 0 2.2vmin rgba(120, 200, 255, 0.35), inset 0 0 0 0.12vmin rgba(255, 255, 255, 0.35);
+}
+@keyframes elx-swing { from { transform: rotate(-2.2deg); } to { transform: rotate(2.2deg); } }
+
+/* ---- 1. Let it snow: big turning snowflakes, snow falling, a soft drift ------------------ */
+body.theme-elx-snow {
+  --shot-frame: drop-shadow(0 0 0.5vmin #fff) drop-shadow(0 0 0.5vmin #fff)
+    drop-shadow(0 0 2.6vmin rgba(170, 220, 255, 0.75)) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.5vmin #fff, 0 0 2.4vmin 0.5vmin rgba(170, 220, 255, 0.6);
+  --print-frame: 0 0 3vmin rgba(170, 220, 255, 0.55), 0 2.2vmin 5vmin var(--shade);
+  background:
+    radial-gradient(ellipse 90% 40% at 50% 108%, rgba(170, 220, 255, 0.5), transparent 70%),
+    radial-gradient(ellipse 70% 55% at 50% 40%, rgba(57, 170, 255, 0.3), transparent 72%),
+    linear-gradient(180deg, #012852 0%, #004ea2 55%, #0a66c6 100%);
+}
+.elx-drift {
+  left: -10vw; right: -10vw; bottom: -9vh; height: 22vh;
+  background:
+    radial-gradient(ellipse 34% 100% at 18% 100%, rgba(214, 238, 255, 0.34), transparent 70%),
+    radial-gradient(ellipse 40% 86% at 52% 100%, rgba(214, 238, 255, 0.26), transparent 70%),
+    radial-gradient(ellipse 36% 100% at 86% 100%, rgba(214, 238, 255, 0.34), transparent 70%);
+}
+
+/* ---- 2. Switched on: a string of lights and soft glowing circles ------------------------- */
+body.theme-elx-lights {
+  --shot-frame: drop-shadow(0 0 0.4vmin #fff) drop-shadow(0 0 0.4vmin #fff)
+    drop-shadow(0 0 2.8vmin rgba(85, 206, 119, 0.85)) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.4vmin #fff, 0 0 2.4vmin 0.4vmin rgba(85, 206, 119, 0.7);
+  --print-frame: 0 0 3vmin rgba(85, 206, 119, 0.6), 0 2.2vmin 5vmin var(--shade);
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 44%, rgba(16, 121, 212, 0.5), transparent 72%),
+    linear-gradient(180deg, #011d3f 0%, #013a7a 50%, #012852 100%);
+}
+body.theme-elx-lights .theme { padding-top: 8.4vmin; }
+body.theme-elx-lights.size-large .theme { padding-top: 7vmin; }
+body.theme-elx-lights .brand-logo { top: 6.4vmin; }
+.elx-wire {
+  top: 0; left: 0; right: 0; height: 6vmin;
+  display: flex !important; justify-content: space-around; align-items: flex-start;
+  background: radial-gradient(ellipse 52% 3.2vmin at 50% 0, transparent 96%, rgba(190, 220, 255, 0.55) 97%, transparent 100%) 0 0 / 8.4vw 6vmin repeat-x;
+}
+.elx-wire i {
+  width: 1.2vmin; height: 1.9vmin; min-width: 7px; min-height: 11px; margin-top: 2.4vmin;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--c); box-shadow: 0 0 1.8vmin 0.5vmin var(--c);
+  animation: twinkle 3.2s ease-in-out infinite; animation-delay: var(--d);
+}
+.elx-wire i:nth-child(odd) { margin-top: 0.5vmin; }
+
+/* ---- 3. Made together: the green star and warm lights from the company's Christmas post -- */
+body.theme-elx-star {
+  --shot-frame: drop-shadow(0 0 0.35vmin #fff) drop-shadow(0 0 0.35vmin #fff)
+    drop-shadow(0 0 3vmin rgba(255, 214, 140, 0.55)) drop-shadow(0 2.2vmin 4vmin rgba(0, 10, 24, 0.7));
+  --cell-frame: 0 0 0 0.35vmin #fff, 0 0 2.4vmin 0.4vmin rgba(255, 214, 140, 0.5);
+  --print-frame: 0 0 3vmin rgba(255, 214, 140, 0.45), 0 2.2vmin 5vmin rgba(0, 10, 24, 0.7);
+  background:
+    radial-gradient(ellipse 46% 60% at 88% 14%, rgba(41, 163, 90, 0.42), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 20% 90%, rgba(16, 121, 212, 0.3), transparent 72%),
+    linear-gradient(160deg, #011530 0%, #012852 55%, #01214a 100%);
+}
+.elx-topper { right: 3.5vw; top: 2.4vmin; width: 17vmin; height: 17vmin; animation: elx-shine 4.5s ease-in-out infinite alternate; }
+.elx-topper svg { filter: drop-shadow(0 0 2.4vmin rgba(85, 206, 119, 0.95)) drop-shadow(0 0 6vmin rgba(85, 206, 119, 0.55)); }
+@keyframes elx-shine { to { transform: scale(1.06) rotate(4deg); } }
+
+/* ---- 4. Evergreen: pine boughs growing in from the top corners --------------------------- */
+body.theme-elx-pine {
+  --shot-frame: drop-shadow(0.4vmin 0 0 #fff) drop-shadow(-0.4vmin 0 0 #fff) drop-shadow(0 0.4vmin 0 #fff)
+    drop-shadow(0 -0.4vmin 0 #fff) drop-shadow(0 0 0.5vmin #29a35a) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.4vmin #fff, 0 0 0 0.75vmin #29a35a, 0 1.6vmin 3vmin var(--shade);
+  --print-frame: 0 0 0 0.35vmin #29a35a, 0 2.2vmin 5vmin var(--shade);
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 46%, rgba(57, 170, 255, 0.3), transparent 72%),
+    radial-gradient(ellipse 50% 40% at 100% 0, rgba(41, 163, 90, 0.3), transparent 70%),
+    radial-gradient(ellipse 40% 34% at 0 0, rgba(41, 163, 90, 0.24), transparent 70%),
+    linear-gradient(180deg, #01305f 0%, #004ea2 60%, #013165 100%);
+}
+.elx-bough svg { filter: drop-shadow(0 0.8vmin 1.4vmin rgba(1, 24, 52, 0.55)); }
+
+/* ---- 5. Merry and bright: ornaments on threads down both sides --------------------------- */
+body.theme-elx-baubles {
+  --shot-frame: drop-shadow(0 0 0.45vmin #fff) drop-shadow(0 0 0.45vmin #fff)
+    drop-shadow(1.2vmin 1.2vmin 0 #55ce77) drop-shadow(-1.2vmin -1.2vmin 0 #39aaff) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.4vmin #fff, 0.8vmin 0.8vmin 0 0.4vmin #55ce77, -0.8vmin -0.8vmin 0 0.4vmin #39aaff;
+  --print-frame: 1vmin 1vmin 0 #55ce77, -1vmin -1vmin 0 #39aaff, 0 2.2vmin 5vmin var(--shade);
+  background:
+    radial-gradient(ellipse 80% 36% at 50% 0, rgba(57, 170, 255, 0.4), transparent 72%),
+    linear-gradient(180deg, #004ea2 0%, #013f86 55%, #012852 100%);
+}
+
+/* ---- 6. The gift: ribbon across the top and down the side, tied with a bow ---------------- */
+body.theme-elx-gift {
+  --shot-frame: drop-shadow(0.5vmin 0 0 #fff) drop-shadow(-0.5vmin 0 0 #fff) drop-shadow(0 0.5vmin 0 #fff)
+    drop-shadow(0 -0.5vmin 0 #fff) drop-shadow(1.1vmin 1.1vmin 0 #29a35a) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.5vmin #fff, 0.9vmin 0.9vmin 0 0.5vmin #29a35a, 0 1.6vmin 3vmin var(--shade);
+  --print-frame: 1vmin 1vmin 0 #29a35a, 0 2.2vmin 5vmin var(--shade);
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.1) 0.3vmin, transparent 0.36vmin) 0 0 / 6vmin 6vmin,
+    radial-gradient(rgba(255, 255, 255, 0.1) 0.3vmin, transparent 0.36vmin) 3vmin 3vmin / 6vmin 6vmin,
+    radial-gradient(ellipse 75% 60% at 50% 46%, rgba(57, 170, 255, 0.3), transparent 72%),
+    linear-gradient(135deg, #013a7a 0%, #004ea2 50%, #013165 100%);
+}
+.elx-band {
+  background: linear-gradient(90deg, #29a35a 0, #55ce77 22%, #6fe08e 50%, #55ce77 78%, #29a35a 100%);
+  box-shadow: 0 0 2vmin rgba(1, 24, 52, 0.45); opacity: 0.92;
+}
+.elx-band.down { top: 0; bottom: 0; right: 5.4vw; width: 3.4vmin; }
+.elx-band.across {
+  left: 0; right: 0; top: 1.4vmin; height: 2.2vmin;
+  background: linear-gradient(180deg, #29a35a 0, #55ce77 22%, #6fe08e 50%, #55ce77 78%, #29a35a 100%);
+}
+.elx-bow { right: calc(5.4vw + 1.7vmin - 9vmin); top: -3.6vmin; width: 18vmin; height: 15.3vmin; }
+.elx-bow svg { filter: drop-shadow(0 0.8vmin 1.6vmin rgba(1, 24, 52, 0.55)); }
+body.theme-elx-gift .theme { padding-top: 7.6vmin; }
+body.theme-elx-gift.size-large .theme { padding-top: 5.6vmin; }
+body.theme-elx-gift .brand-logo { top: 5.4vmin; }
+
+/* ---- 7. Powering Christmas: a snowy skyline at night with pylons and wind turbines -------- */
+body.theme-elx-skyline {
+  --shot-frame: drop-shadow(0 0 0.45vmin #fff) drop-shadow(0 0 0.45vmin #fff)
+    drop-shadow(1.3vmin 1.3vmin 0 #55ce77) drop-shadow(0 2.2vmin 4vmin rgba(0, 10, 24, 0.7));
+  background:
+    radial-gradient(ellipse 90% 34% at 50% 100%, rgba(57, 170, 255, 0.75), transparent 72%),
+    linear-gradient(180deg, #010f24 0%, #012852 45%, #0059b8 100%);
+}
+.elx-city {
+  left: 0; right: 0; bottom: 0; height: 20vh;
+  /* dimmer behind the caption on the left, so the words stay easy to read */
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.3) 0, rgba(0, 0, 0, 0.3) 24%, #000 38%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.3) 0, rgba(0, 0, 0, 0.3) 24%, #000 38%);
+}
+body.theme-elx-skyline .caption { text-shadow: 0 0 0.5vmin #010f24, 0 0 1.4vmin #010f24, 0 0 2.4vmin #010f24; }
+.elx-city svg { width: 100%; height: 100%; }
+.elx-moon {
+  right: 7vw; top: 5vmin; width: 11vmin; height: 11vmin; border-radius: 50%;
+  background: radial-gradient(circle at 38% 36%, #ffffff, #cfe8ff 62%, #9fcdf5);
+  box-shadow: 0 0 5vmin 1vmin rgba(170, 220, 255, 0.5);
+}
+.elx-mill { bottom: 0; left: var(--x); width: 0.9vmin; height: var(--len); background: linear-gradient(90deg, #dbe9f8, #9db9d8); border-radius: 0.5vmin 0.5vmin 0 0; }
+.elx-mill > span {
+  position: absolute; left: 50%; top: 0; width: 24vmin; height: 24vmin; margin: -12vmin 0 0 -12vmin;
+  animation: elx-turn var(--t) linear infinite;
+}
+
+/* ---- 8. Wired for joy: Christmas trees drawn as circuit lines ----------------------------- */
+body.theme-elx-circuit {
+  --shot-frame: drop-shadow(0.3vmin 0 0 #39aaff) drop-shadow(-0.3vmin 0 0 #39aaff) drop-shadow(0 0.3vmin 0 #39aaff)
+    drop-shadow(0 -0.3vmin 0 #39aaff) drop-shadow(0 0 2.4vmin rgba(57, 170, 255, 0.8)) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.3vmin #39aaff, 0 0 2vmin 0.3vmin rgba(57, 170, 255, 0.6);
+  --print-frame: 0 0 0 0.3vmin #39aaff, 0 0 2.6vmin rgba(57, 170, 255, 0.6), 0 2.2vmin 5vmin var(--shade);
+  background:
+    radial-gradient(rgba(170, 218, 255, 0.18) 0.22vmin, transparent 0.26vmin) 0 0 / 4.2vmin 4.2vmin,
+    radial-gradient(ellipse 75% 60% at 50% 46%, rgba(57, 170, 255, 0.26), transparent 72%),
+    linear-gradient(135deg, #011d3f 0%, #013a7a 50%, #011d3f 100%);
+}
+.elx-tree circle { animation: elx-node 2.8s ease-in-out infinite; }
+.elx-tree circle:nth-of-type(3n) { animation-delay: -0.9s; }
+.elx-tree circle:nth-of-type(3n + 1) { animation-delay: -1.8s; }
+@keyframes elx-node { 50% { opacity: 0.25; } }
+.elx-trace {
+  top: var(--y); height: 0.3vmin; width: var(--w);
+  background: linear-gradient(90deg, rgba(57, 170, 255, 0), rgba(57, 170, 255, 0.85));
+}
+.elx-trace::after {
+  content: ""; position: absolute; right: -0.9vmin; top: 50%; width: 1.5vmin; height: 1.5vmin; margin-top: -0.75vmin;
+  border-radius: 50%; background: #55ce77; box-shadow: 0 0 1.6vmin #55ce77;
+}
+.elx-trace.l { left: 0; }
+.elx-trace.r { right: 0; transform: scaleX(-1); }
+
+/* ---- 9. White Christmas: the light look of the company's white posters -------------------- */
+body.theme-elx-white {
+  --on-backdrop: #013165;
+  --soft: #46648c;
+  --fc: #1079d4;
+  --shade: rgba(1, 49, 101, 0.28);
+  --shot-frame: drop-shadow(0 0 0.5vmin #fff) drop-shadow(0 0 0.5vmin #fff)
+    drop-shadow(1.3vmin 1.3vmin 0 #004ea2) drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.45vmin #fff, 0.9vmin 0.9vmin 0 0.45vmin #004ea2, 0 1.6vmin 3vmin var(--shade);
+  --print-frame: 1vmin 1vmin 0 #004ea2, 0 2.2vmin 5vmin var(--shade);
+  color-scheme: light;
+  background:
+    radial-gradient(ellipse 60% 50% at 0 0, rgba(57, 170, 255, 0.3), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 100% 100%, rgba(85, 206, 119, 0.26), transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, #eaf4ff 100%);
+}
+body.theme-elx-white .brand-logo {
+  top: 0; box-sizing: content-box; padding: 2.4vmin 2.2vmin 1.8vmin;
+  background: #004ea2; border-radius: 0 0 1.4vmin 1.4vmin;
+  filter: drop-shadow(0 0.6vmin 1.4vmin rgba(1, 49, 101, 0.3));
+}
+body.theme-elx-white .theme-kicker { color: #004ea2; }
+body.theme-elx-white .theme-title { color: #004ea2; text-shadow: none; }
+body.theme-elx-white .theme-title em { color: #29a35a; }
+body.theme-elx-white .thanks { color: #46648c; }
+body.theme-elx-white .code { box-shadow: 1.1vmin 1.1vmin 0 #55ce77, 0 1.6vmin 4vmin rgba(1, 49, 101, 0.2); }
+body.theme-elx-white .countdown { background: radial-gradient(circle, rgba(255, 255, 255, 0.5), rgba(234, 244, 255, 0.9)); }
+body.theme-elx-white .live-pin input { background: #fff; }
+body.theme-elx-white .waiting-mark svg { filter: none; }
+body.theme-elx-white .waiting-title { color: #46648c; }
+
+/* ---- 10. Warm wishes: big wreaths turning slowly at the edges ----------------------------- */
+body.theme-elx-wreath {
+  --shot-frame: drop-shadow(0.9vmin 0 0 #fff) drop-shadow(-0.9vmin 0 0 #fff) drop-shadow(0 0.9vmin 0 #fff)
+    drop-shadow(0 -0.9vmin 0 #fff) drop-shadow(0 2.4vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.7vmin #fff, 0 1.6vmin 3vmin var(--shade);
+  --print-frame: 0 2.4vmin 5vmin var(--shade);
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 46%, rgba(57, 170, 255, 0.36), transparent 72%),
+    linear-gradient(200deg, #0059b8 0%, #004ea2 40%, #012852 100%);
+}
+.elx-wreath svg { filter: drop-shadow(0 1vmin 2vmin rgba(1, 24, 52, 0.5)); }
+
+/* ---- 11. Sweet season: green-and-white candy stripes, sprinkles falling ------------------- */
+body.theme-elx-candy {
+  --shot-frame: drop-shadow(0.5vmin 0 0 #fff) drop-shadow(-0.5vmin 0 0 #fff) drop-shadow(0 0.5vmin 0 #fff)
+    drop-shadow(0 -0.5vmin 0 #fff) drop-shadow(0 0 0.6vmin #55ce77) drop-shadow(0 0 0.6vmin #55ce77)
+    drop-shadow(0 2.2vmin 4vmin var(--shade));
+  --cell-frame: 0 0 0 0.45vmin #fff, 0 0 0 0.9vmin #55ce77, 0 1.6vmin 3vmin var(--shade);
+  --print-frame: 0 0 0 0.45vmin #55ce77, 0 2.2vmin 5vmin var(--shade);
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.045) 0 5vmin, transparent 5vmin 10vmin),
+    radial-gradient(ellipse 75% 60% at 50% 46%, rgba(57, 170, 255, 0.34), transparent 72%),
+    linear-gradient(135deg, #004ea2 0%, #0059b8 50%, #013165 100%);
+}
+.elx-stripe { left: 0; right: 0; height: 2.4vmin; overflow: hidden; box-shadow: 0 0 2vmin rgba(1, 24, 52, 0.4); }
+.elx-stripe.top { top: 0; }
+.elx-stripe.bottom { bottom: 0; }
+.elx-stripe i {
+  position: absolute; inset: 0 -12vmin;
+  background: repeating-linear-gradient(135deg, #55ce77 0 2.2vmin, #ffffff 2.2vmin 4.4vmin);
+  animation: elx-slide 9s linear infinite;
+}
+.elx-stripe.bottom i { animation-direction: reverse; }
+@keyframes elx-slide { to { transform: translateX(6.22vmin); } }
+body.theme-elx-candy .theme { padding-top: 7.4vmin; }
+body.theme-elx-candy.size-large .theme { padding-top: 5.4vmin; }
+body.theme-elx-candy .brand-logo { top: 5vmin; }
+body.theme-elx-candy .bar { padding-bottom: calc(3.4vh + 1.6vmin); }
+
+/* ---- 12. All is bright: northern lights in the company's green and blue ------------------- */
+body.theme-elx-aurora {
+  --shot-frame: drop-shadow(0 0 0.4vmin #fff) drop-shadow(0 0 0.4vmin #fff)
+    drop-shadow(0 0 2.4vmin rgba(85, 206, 119, 0.6)) drop-shadow(0 0 4vmin rgba(57, 170, 255, 0.5))
+    drop-shadow(0 2.2vmin 4vmin rgba(0, 10, 24, 0.7));
+  --cell-frame: 0 0 0 0.4vmin #fff, 0 0 2.6vmin 0.4vmin rgba(85, 206, 119, 0.5);
+  --print-frame: 0 0 3vmin rgba(85, 206, 119, 0.5), 0 2.2vmin 5vmin rgba(0, 10, 24, 0.7);
+  background: linear-gradient(180deg, #010b1c 0%, #011d3f 50%, #013a7a 100%);
+}
+.elx-aurora {
+  left: -20vw; width: 140vw; height: 48vh; top: -8vh; border-radius: 50%;
+  opacity: 0.5; filter: blur(6vmin);
+  background: linear-gradient(100deg, transparent 10%, #55ce77 35%, #39aaff 62%, transparent 86%);
+  animation: aurora 26s ease-in-out infinite alternate;
+}
+.elx-aurora.b {
+  top: 6vh; opacity: 0.34;
+  background: linear-gradient(80deg, transparent 14%, #1079d4 38%, #55ce77 66%, transparent 90%);
+  animation-duration: 34s; animation-delay: -12s;
+}
+.elx-hills {
+  left: -5vw; right: -5vw; bottom: -4vh; height: 26vh;
+  background:
+    radial-gradient(ellipse 42% 100% at 14% 100%, #012a57 0, #012a57 68%, transparent 69%),
+    radial-gradient(ellipse 46% 78% at 60% 100%, #01214a 0, #01214a 68%, transparent 69%),
+    radial-gradient(ellipse 36% 100% at 94% 100%, #012a57 0, #012a57 68%, transparent 69%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .elx-flake, .elx-dot { display: none; }
+  .elx-wire i, .elx-stripe i, .elx-tree circle { animation: none; }
+}
