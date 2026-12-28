@@ -63,7 +63,6 @@ def test_team_phone_cannot_do_admin_things(server, engine):
     photo = upload(server, key(access)).json()
     h = key(access)
     assert server.delete(f"/photos/{photo['id']}", headers=h).status_code == 401
-    assert server.patch(f"/photos/{photo['id']}", json={"hidden": True}, headers=h).status_code == 401
     assert server.get("/admin/team", headers=h).status_code == 401
     assert server.post(f"/admin/team/{access['id']}/approve", headers=h).status_code == 401
     assert server.get("/photos?include_hidden=true", headers=h).status_code == 401
@@ -141,3 +140,38 @@ def test_access_tells_the_phone_the_gallery_address(client):
     client.put("/admin/settings", json={"public_url": "https://photos.example.com"}, headers=PIN)
     me = client.get("/team/me", headers={"X-Device-Token": r.json()["token"]})
     assert me.json()["gallery_url"] == "https://photos.example.com/"
+
+
+def test_team_phone_can_star_and_take_down_its_own_photos(server, engine):
+    engine.register(RED, [identity(1)])
+    engine.register(GREEN, [identity(2)])
+    mine, other = ask(server).json(), ask(server, name="Arun", phone="+91 90000 00001").json()
+    for access in (mine, other):
+        assert server.post(f"/admin/team/{access['id']}/approve", headers=PIN).status_code == 204
+    photo = upload(server, key(mine)).json()["id"]
+    theirs = upload(server, key(other), GREEN).json()["id"]
+
+    # its own photo: star it, take it down, put it back
+    r = server.patch(f"/photos/{photo}", json={"starred": True}, headers=key(mine))
+    assert r.status_code == 200 and r.json()["starred"] is True
+    assert server.patch(f"/photos/{photo}", json={"hidden": True}, headers=key(mine)).json()["hidden"] is True
+    assert photo not in [p["id"] for p in server.get("/photos").json()]
+    assert server.patch(f"/photos/{photo}", json={"hidden": False}, headers=key(mine)).json()["hidden"] is False
+    assert photo in [p["id"] for p in server.get("/photos").json()]
+
+    # not another phone's photo, not without a key, not after being removed from the team
+    assert server.patch(f"/photos/{theirs}", json={"starred": True}, headers=key(mine)).status_code == 404
+    assert server.patch(f"/photos/{photo}", json={"starred": False}).status_code == 401
+    assert server.delete(f"/photos/{photo}", headers=key(mine)).status_code == 401
+    assert server.patch(f"/photos/{photo}", json={"starred": False}, headers={"X-Device-Token": "made-up"}).status_code == 401
+
+    # while the host approves photos, a phone can take one down but not put one in the gallery
+    assert server.put("/admin/settings", json={"approval_required": True}, headers=PIN).status_code == 200
+    waiting = upload(server, key(mine), (0, 0, 255)).json()["id"]
+    assert server.patch(f"/photos/{waiting}", json={"hidden": False}, headers=key(mine)).status_code == 403
+    assert server.patch(f"/photos/{photo}", json={"hidden": True}, headers=key(mine)).status_code == 200
+    assert server.patch(f"/photos/{photo}", json={"hidden": False}, headers=key(mine)).status_code == 403
+    assert server.patch(f"/photos/{photo}", json={"hidden": False}, headers=PIN).json()["hidden"] is False
+
+    server.delete(f"/admin/team/{mine['id']}", headers=PIN)
+    assert server.patch(f"/photos/{photo}", json={"starred": False}, headers=key(mine)).status_code == 401

@@ -249,7 +249,7 @@ its key in the `X-Device-Token` header (uploads and the live-screen countdown on
 | `GET` | `/photos.zip` | The same photos (with `person=`) as one zip file |
 | `GET` | `/photos/{id}` · `/photos/{id}/image` | One photo, or its image (`?download=true` to save it as a file) |
 | `GET` | `/photos/{id}/preview` | A smaller copy: 720 px for grids, `size=view` 1280 px for the photo viewer, `size=screen` 1920 px for a TV. WebP for browsers that accept it, else JPEG. Use the `preview_url` and `view_url` the photo lists give: their `?v=` tag lets browsers keep the image |
-| `PATCH` 🔒 | `/photos/{id}` | Hide from guests or show (approve) again: `{"hidden": true}`; star: `{"starred": true}` |
+| `PATCH` 🔒 | `/photos/{id}` | Hide from guests or show (approve) again: `{"hidden": true}`; star: `{"starred": true}`. A team phone (`X-Device-Token`) may do this for photos it uploaded itself; it can't show a photo while the host approves photos |
 | `DELETE` 🔒 | `/photos/{id}` | Delete a photo; people left with no photos are removed |
 | `POST` | `/search` | Who is in this selfie (multipart `file`)? `{"person_id": 3, "faces_found": 1}`; nothing is stored |
 | `GET` | `/persons` | Everyone found, most photographed first (`latest_photo_id` tells when each was last seen) |

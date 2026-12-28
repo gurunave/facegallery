@@ -1346,8 +1346,21 @@ def create_app(settings: Settings | None = None, engine: FaceEngine | None = Non
 
     @app.patch("/photos/{photo_id}", response_model=PhotoOut)
     def update_photo(request: Request, photo_id: int, body: PhotoUpdate):
-        """Hide a photo from the gallery, show (approve) it, or star it."""
-        guard.require(request)
+        """Hide a photo from the gallery, show (approve) it, or star it.
+
+        Needs the admin PIN. A team phone (X-Device-Token) may also star or hide a photo
+        it uploaded itself, and show one it hid (not while the host approves photos).
+        """
+        if DEVICE_HEADER in request.headers and not guard.is_admin(request):
+            device_id = require_uploader(request)
+            row = store.get_photo(photo_id)
+            if row is None or row["device_id"] != device_id:
+                raise HTTPException(404, "Photo not found")
+            # With approval on, only the host puts a photo in the gallery.
+            if body.hidden is False and (row["pending"] or config().approval_required):
+                raise HTTPException(403, "The host has to approve this photo first")
+        else:
+            guard.require(request)
         if store.get_photo(photo_id) is None:
             raise HTTPException(404, "Photo not found")
         if body.hidden is not None:
