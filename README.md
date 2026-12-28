@@ -404,6 +404,14 @@ Notes:
 - Remotes work on Android. iPhones keep volume buttons to themselves, so on iOS only
   remotes that send Enter or Space work; use the on-screen button otherwise.
 
+### Admin on the phone
+
+In the app, **Settings → Admin** opens the host's admin page inside the app. It asks for
+the admin PIN every time: the sign-in is forgotten when you close the page, and after the
+app has been out of sight for two minutes. The lock button at the top locks it at once.
+The PIN is never saved on the phone. Uploading a logo or music and downloading zips
+need the admin page in a normal browser.
+
 ### DSLR mode
 
 Shoot with a proper camera: the camera sends each photo to a team phone, and the phone
@@ -424,6 +432,20 @@ uploads it by itself, so DSLR photos show on the live screen within seconds.
 
 Notes:
 - If the server can't be reached, photos wait and upload when it's back.
+- With the camera on the USB cable, the app itself copies each JPEG from the camera to
+  `Pictures/Face Gallery` on the phone and uploads it. The switch **Keep photos on this
+  phone** decides what happens next: off (the usual), the phone's copy is removed after
+  it uploads, to save space; on, it stays in that folder. The camera's own card is never
+  changed. Pause, an alarm when the cable is out, and "Send missed photos" are on the
+  same screen.
+- **Last photos**: the photos just uploaded show in a row. Tap one to star it (a
+  highlight) or to take it off the gallery and the live screen, for blinks and bad
+  shots; it isn't deleted, and you can put it back.
+- **Send photos from this phone**: choose older photos, or ones from another app, and
+  they upload through the same queue.
+- The alarm also sounds when the phone is almost full or the battery is under 15 %.
+- You can turn the screen off or open another app: uploading carries on, with a
+  notification that says how many photos went. Don't swipe the app away.
 - The live screen's "Smile!" countdown only comes from the photo booth.
 - Android only (iPhones don't let apps watch the photo library this way).
 

@@ -16,6 +16,7 @@ class GalleryWatcher extends ChangeNotifier {
   GalleryWatcher({
     required this.gallery,
     required this.upload,
+    this.onUploaded,
     this.every = const Duration(seconds: 2),
     DateTime Function()? clock,
     UploadQueue? queue,
@@ -29,13 +30,32 @@ class GalleryWatcher extends ChangeNotifier {
   /// Sends one photo to the server.
   final Future<void> Function(GalleryItem item, List<int> bytes) upload;
 
+  /// Called after a photo is uploaded, for example to delete a copy.
+  final void Function(GalleryItem item)? onUploaded;
+
   /// How often to look for new photos.
   final Duration every;
   final DateTime Function() _clock;
 
+  /// While paused, nothing is uploaded, and photos that arrive are never sent.
+  bool get paused => _paused;
+  bool _paused = false;
+  set paused(bool value) {
+    if (_paused == value) return;
+    _paused = value;
+    queue.held = value;
+    notifyListeners();
+  }
+
+  /// Photos that arrived while paused, so weren't uploaded.
+  int get passedOver => _passedOver;
+  int _passedOver = 0;
+
   late final UploadQueue queue;
 
   final Set<String> _seen = {};
+  final Map<String, Future<List<int>> Function()> _picked = {};
+  int _pickedCount = 0;
   final Map<String, GalleryItem> _items = {};
   final List<GalleryItem> _skipped = [];
   Timer? _timer;
@@ -100,7 +120,9 @@ class GalleryWatcher extends ChangeNotifier {
       // Oldest first, so photos upload in the order they were taken.
       for (final item in items.reversed) {
         if (!_seen.add(item.id)) continue;
-        if (item.isUploadable) {
+        if (_paused) {
+          _passedOver++;
+        } else if (item.isUploadable) {
           _items[item.id] = item;
           queue.add(Shot(item.id, item.added));
         } else {
@@ -117,16 +139,31 @@ class GalleryWatcher extends ChangeNotifier {
     }
   }
 
+  /// Queues a photo the photographer chose by hand, for example an older
+  /// one from the phone. It goes through the same queue as the camera's.
+  void addPicked(String name, Future<List<int>> Function() read) {
+    final id = 'picked-${++_pickedCount}';
+    _picked[id] = read;
+    _items[id] = GalleryItem(id: id, name: name, added: _clock());
+    queue.add(Shot(id, _clock()));
+  }
+
   Future<void> _send(Shot shot) async {
     final item = _items[shot.path]!;
+    final picked = _picked[item.id];
     final List<int> bytes;
     try {
-      bytes = await gallery.read(item.id);
+      bytes = picked != null ? await picked() : await gallery.read(item.id);
     } on GalleryReadError catch (e) {
       // Not worth retrying: mark it as failed.
       throw ApiException(e.message, statusCode: 410);
+    } catch (e) {
+      if (picked == null) rethrow;
+      throw ApiException("The photo couldn't be read.", statusCode: 410);
     }
     await upload(item, bytes);
+    // A photo chosen by hand is the owner's own: never a copy to clean up.
+    if (picked == null) onUploaded?.call(item);
   }
 
   /// The file name of a photo in the queue.

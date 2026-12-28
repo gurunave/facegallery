@@ -1,3 +1,5 @@
+import 'admin_page.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -114,6 +116,27 @@ class SettingsPage extends StatelessWidget {
                         title: 'Live screen',
                         text: 'Open on a TV or laptop by the booth: new photos appear as they are taken.',
                         url: live,
+                      ),
+                    ],
+                  ),
+                  const _Heading('For the host'),
+                  _Card(
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.admin_panel_settings_outlined,
+                        ),
+                        title: const Text('Admin'),
+                        subtitle: const Text(
+                          'Photos, the live screen, gallery access, people and '
+                          'the team. Asks for the admin PIN every time.',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => AdminPage(baseUrl: api.baseUrl),
+                          ),
+                        ),
                       ),
                     ],
                   ),

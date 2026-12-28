@@ -207,7 +207,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Priya'), findsOneWidget);
       expect(find.textContaining('https://photos.test/live'), findsOneWidget);
-      // Nothing for the host: no events, PIN or deleting.
+      // The host's admin page is one tap away, behind the PIN.
+      expect(find.text('Admin'), findsOneWidget);
+      expect(find.textContaining('admin PIN every time'), findsOneWidget);
+      // Nothing else for the host: no events, PIN or deleting.
       for (final text in [
         'Events',
         'Server address and PIN',
